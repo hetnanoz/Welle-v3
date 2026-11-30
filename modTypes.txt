@@ -31,6 +31,7 @@ Public Type TAppConfig
     MailSubject As String
     MailBody As String
     MailBodyNoTeams As String
+    MailBodyNoAttachments As String
     MailBodyCombinedOnly As String
     MailUpdateSubjectPrefix As String
     MailUpdateIntro As String
