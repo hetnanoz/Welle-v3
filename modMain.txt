@@ -28,6 +28,7 @@ Public Sub RunDallasCashTransactions()
     Dim colTeams As Collection
     Dim dictAccounts As Object
     Dim dictAttachmentSubjects As Object
+    Dim dictWaveByKey As Object
     Dim dictFundTeams As Object
     Dim dictProcessedMailSubjects As Object
     Dim errDescription As String
@@ -44,6 +45,7 @@ Public Sub RunDallasCashTransactions()
     Dim varPreviousStatusBar As Variant
     Dim xlPreviousCalculation As XlCalculation
     Dim dtRunTimestamp As Date
+    Dim dtOutlookScanCutoff As Date
     Dim dtStageStarted As Date
     Dim strStageTimings As String
 
@@ -92,13 +94,16 @@ Public Sub RunDallasCashTransactions()
     Application.StatusBar = _
         "Dallas Cash Transactions: downloading Outlook attachments to daily Input folder..."
     Set colAttachmentPaths = DownloadCashTransactionAttachments( _
-        appConfig, strInputFolder, dictAttachmentSubjects, dictProcessedMailSubjects)
+        appConfig, strInputFolder, dictAttachmentSubjects, dictProcessedMailSubjects, _
+        dtOutlookScanCutoff)
 
     Call BeginTimedStage( _
         strCurrentStage, strStageTimings, dtStageStarted, _
         "merging input files")
     Application.StatusBar = "Dallas Cash Transactions: merging input files from disk..."
-    arrCombined = MergeInputFiles(colAttachmentPaths, appConfig.InputWorksheetName, dictAttachmentSubjects)
+    arrCombined = MergeInputFiles( _
+        colAttachmentPaths, appConfig.InputWorksheetName, _
+        dictAttachmentSubjects, dictWaveByKey)
 
     Call BeginTimedStage( _
         strCurrentStage, strStageTimings, dtStageStarted, _
@@ -155,7 +160,7 @@ Public Sub RunDallasCashTransactions()
     Application.StatusBar = "Dallas Cash Transactions: creating daily reports..."
     Call CreateDailyReports( _
         arrCombined, colTeams, colDestinationRoots, dtRunTimestamp, _
-        strStageWorkspace, appConfig.CreateTeamFiles)
+        strStageWorkspace, appConfig.CreateTeamFiles, dictWaveByKey)
 
     If appConfig.UpdateHistorical Then
         Call BeginTimedStage( _
@@ -173,7 +178,8 @@ Public Sub RunDallasCashTransactions()
             "creating Outlook email draft")
         Application.StatusBar = "Dallas Cash Transactions: creating Outlook email draft..."
         Call CreateCashTransactionsEmailDraft( _
-            appConfig, arrCombined, colTeams, dtRunTimestamp, blnEmailLabelApplied)
+            appConfig, arrCombined, colTeams, dtRunTimestamp, _
+            blnEmailLabelApplied, dtOutlookScanCutoff)
         blnEmailDraftCreated = True
     End If
 
@@ -214,6 +220,7 @@ Public Sub RunDallasCashTransactions()
 ExitPoint:
     Set dictAccounts = Nothing
     Set dictAttachmentSubjects = Nothing
+    Set dictWaveByKey = Nothing
     Set dictFundTeams = Nothing
     Set dictProcessedMailSubjects = Nothing
     Set colDestinationRoots = Nothing
