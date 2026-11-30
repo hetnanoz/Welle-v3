@@ -1,3 +1,8 @@
+
+
+
+
+
 Option Explicit
 
 Private Const CLASS_NAME As String = "modMain"
@@ -179,7 +184,8 @@ Public Sub RunDallasCashTransactions()
         Application.StatusBar = "Dallas Cash Transactions: creating Outlook email draft..."
         Call CreateCashTransactionsEmailDraft( _
             appConfig, arrCombined, colTeams, dtRunTimestamp, _
-            blnEmailLabelApplied, dtOutlookScanCutoff)
+            blnEmailLabelApplied, dtOutlookScanCutoff, _
+            dictProcessedMailSubjects)
         blnEmailDraftCreated = True
     End If
 
@@ -868,5 +874,9 @@ ErrHandler:
     End If
     GoTo ExitPoint
 End Function
+
+
+
+
 
 
