@@ -279,6 +279,9 @@ Private Function BuildEmailBodyHtml( _
     Dim rngUpdateIntro As Excel.Range
     Dim strUpdateIntro As String
     Dim strUpdateIntroHtml As String
+    Dim strPostGreetingHtml As String
+    Dim lngGreetingEndPosition As Long
+    Dim blnWaveTableTokenPresent As Boolean
     Dim strOutputLocationsHtml As String
     Dim strHistoricalFolderHtml As String
     Dim strResult As String
@@ -344,27 +347,45 @@ Private Function BuildEmailBodyHtml( _
             appConfig.OutputLocalBase)
     End If
 
-    If InStr(1, strTemplate & strUpdateIntro, _
-        "[WAVE_EMAILS_TABLE]", vbTextCompare) > 0 Then
-        strWaveEmailsTableHtml = BuildProcessedWaveEmailsTableHtml( _
-            dictProcessedMailSubjects)
-    End If
-
-    strResult = RenderMailTemplateHtml( _
-        strTemplate, rngTemplate, Format$(dtRunTimestamp, "dd/mm/yyyy"), _
-        strTeamsToken, strLocalFolder, lngTransactionCount, _
-        lngUnknownCount, strUnknownStatus, strOutputLocationsHtml, _
-        strHistoricalFolderHtml, dtOutlookScanCutoff, strWaveEmailsTableHtml)
-
+    ' Always prepare the list: it must be visible in FIRST and UPDATE drafts.
+    strWaveEmailsTableHtml = BuildProcessedWaveEmailsTableHtml( _
+        dictProcessedMailSubjects)
+    blnWaveTableTokenPresent = _
+        InStr(1, strTemplate, "[WAVE_EMAILS_TABLE]", vbTextCompare) > 0
     If blnIsUpdateRun Then
+        blnWaveTableTokenPresent = blnWaveTableTokenPresent Or _
+            InStr(1, strUpdateIntro, "[WAVE_EMAILS_TABLE]", vbTextCompare) > 0
+
         strUpdateIntroHtml = RenderMailTemplateHtml( _
             strUpdateIntro, rngUpdateIntro, Format$(dtRunTimestamp, "dd/mm/yyyy"), _
             strTeamsToken, strLocalFolder, lngTransactionCount, _
             lngUnknownCount, strUnknownStatus, strOutputLocationsHtml, _
             strHistoricalFolderHtml, dtOutlookScanCutoff, _
             strWaveEmailsTableHtml, False)
-        strResult = strUpdateIntroHtml & "<br><br>" & strResult
+        strPostGreetingHtml = strUpdateIntroHtml & "<br><br>"
     End If
+
+    ' If Mapping has no table token, insert it automatically once.
+    If Not blnWaveTableTokenPresent Then
+        strPostGreetingHtml = strPostGreetingHtml & _
+            "<strong>Source emails included in this run:</strong><br>" & _
+            strWaveEmailsTableHtml & "<br><br>"
+        Debug.Print "Dallas PERF | email source table | auto after greeting"
+    Else
+        Debug.Print "Dallas PERF | email source table | Mapping token"
+    End If
+
+    lngGreetingEndPosition = FindMailGreetingEndPosition(strTemplate)
+    If lngGreetingEndPosition = Len(strTemplate) And _
+        lngGreetingEndPosition > 0 Then
+        strPostGreetingHtml = "<br><br>" & strPostGreetingHtml
+    End If
+    strResult = RenderMailTemplateHtml( _
+        strTemplate, rngTemplate, Format$(dtRunTimestamp, "dd/mm/yyyy"), _
+        strTeamsToken, strLocalFolder, lngTransactionCount, _
+        lngUnknownCount, strUnknownStatus, strOutputLocationsHtml, _
+        strHistoricalFolderHtml, dtOutlookScanCutoff, strWaveEmailsTableHtml, _
+        True, strPostGreetingHtml, lngGreetingEndPosition)
 
 ExitPoint:
     Set rngTemplate = Nothing
@@ -381,6 +402,65 @@ ErrHandler:
     Call ErrorManager.addError( _
         CLASS_NAME, METHOD_NAME, errNumber, errDescription, _
         "selectedTemplate", strSelectedName)
+    GoTo ExitPoint
+End Function
+
+'-------------------------------------------------------------------------------
+' Author:        Pawel Ligezka
+' Creation date: 2026-11-30
+' Parameters:    strTemplate As String
+' Returns:       Long (1-based final character of greeting and blank lines, or 0)
+' Description:   Inserts additions after Hi All / Hello All, preserving Mapping text.
+'-------------------------------------------------------------------------------
+Private Function FindMailGreetingEndPosition(ByVal strTemplate As String) As Long
+    Const METHOD_NAME As String = "FindMailGreetingEndPosition"
+    Dim errDescription As String
+    Dim errNumber As Long
+    Dim lngLineEnd As Long
+    Dim lngResult As Long
+    Dim strFirstLine As String
+    Dim strNextChar As String
+
+    If Not DEV_MODE Then On Error GoTo ErrHandler
+
+    lngLineEnd = InStr(1, strTemplate, vbLf, vbBinaryCompare)
+    If lngLineEnd = 0 Then
+        lngLineEnd = InStr(1, strTemplate, vbCr, vbBinaryCompare)
+    End If
+
+    If lngLineEnd > 0 Then
+        strFirstLine = Trim$(Replace$(Left$(strTemplate, lngLineEnd - 1), vbCr, vbNullString))
+    Else
+        strFirstLine = Trim$(strTemplate)
+    End If
+
+    Select Case LCase$(strFirstLine)
+        Case "hi all", "hi all,", "hello all", "hello all,"
+            If lngLineEnd > 0 Then
+                lngResult = lngLineEnd
+                ' Skip any additional empty lines after the greeting.
+                Do While lngResult < Len(strTemplate)
+                    strNextChar = Mid$(strTemplate, lngResult + 1, 1)
+                    If strNextChar <> vbCr And strNextChar <> vbLf Then Exit Do
+                    lngResult = lngResult + 1
+                Loop
+            Else
+                lngResult = Len(strTemplate)
+            End If
+    End Select
+
+ExitPoint:
+    If errNumber = 0 Then FindMailGreetingEndPosition = lngResult
+    If errNumber <> 0 Then
+        Call VBA.Err.Raise(errNumber, CLASS_NAME & "." & METHOD_NAME, errDescription)
+    End If
+    Exit Function
+
+ErrHandler:
+    errNumber = VBA.Err.Number
+    errDescription = VBA.Err.Description
+    Call ErrorManager.addError( _
+        CLASS_NAME, METHOD_NAME, errNumber, errDescription)
     GoTo ExitPoint
 End Function
 
@@ -512,8 +592,9 @@ Private Function BuildProcessedWaveEmailsTableHtml( _
         Next lngIndex
 
         strResult = "<table width='100%' cellspacing='0' cellpadding='5' " & _
-            "style='border-collapse:collapse;font-family:Arial;font-size:10pt;'>" & _
-            "<tr style='background-color:#eeeeee;'>" & _
+            "style='border-collapse:collapse;font-family:Arial;font-size:10pt;" & _
+            "color:#202020;'>" & _
+            "<tr style='background-color:#e9eef4;color:#202020;'>" & _
             "<th width='12%' align='left' style='border:1px solid #cccccc;'>Wave</th>" & _
             "<th width='62%' align='left' style='border:1px solid #cccccc;'>" & _
             "Source email subject</th>" & _
@@ -531,7 +612,8 @@ Private Function BuildProcessedWaveEmailsTableHtml( _
             End If
 
             strResult = strResult & _
-                "<tr><td valign='top' style='border:1px solid #cccccc;'>" & _
+                "<tr style='background-color:#ffffff;color:#202020;'>" & _
+                "<td valign='top' style='border:1px solid #cccccc;'>" & _
                 HtmlEncode(strWave) & "</td>" & _
                 "<td valign='top' style='border:1px solid #cccccc;'>" & _
                 HtmlEncode(strSubject) & "</td>" & _
@@ -566,7 +648,7 @@ End Function
 ' Creation date: 2026-10-29
 ' Parameters:    Mapping body, source cell and dynamic replacement values.
 ' Returns:       String
-' Description:   Preserves Excel character formatting while safely generating HTML.
+' Description:   Renders Mapping formatting and optional blocks after greeting.
 '-------------------------------------------------------------------------------
 Private Function RenderMailTemplateHtml( _
     ByVal strTemplate As String, _
@@ -581,7 +663,9 @@ Private Function RenderMailTemplateHtml( _
     ByVal strHistoricalFolderHtml As String, _
     ByVal dtOutlookScanCutoff As Date, _
     ByVal strWaveEmailsTableHtml As String, _
-    Optional ByVal blnAppendOutputLocations As Boolean = True) As String
+    Optional ByVal blnAppendOutputLocations As Boolean = True, _
+    Optional ByVal strPostGreetingHtml As String = "", _
+    Optional ByVal lngGreetingEndPosition As Long = 0) As String
     Const METHOD_NAME As String = "RenderMailTemplateHtml"
     Const LEGACY_HEADER As String = "Files are available on SharePoint:"
     Const NEW_HEADER As String = "Files are available in the following location(s):"
@@ -721,9 +805,23 @@ Private Function RenderMailTemplateHtml( _
             strResult = strResult & strFragment
         End If
         lngPosition = lngPosition + lngConsumed
+        If Len(strPostGreetingHtml) > 0 Then
+            If lngGreetingEndPosition > 0 And _
+                lngPosition - 1 = lngGreetingEndPosition Then
+                ' Close the Mapping style before adding a standalone HTML block.
+                If Len(strCurrentCss) > 0 Then strResult = strResult & "</span>"
+                strCurrentCss = vbNullString
+                strResult = strResult & strPostGreetingHtml
+            End If
+        End If
     Loop
 
     If Len(strCurrentCss) > 0 Then strResult = strResult & "</span>"
+
+    ' Custom Mapping texts without a recognizable greeting keep the old order.
+    If Len(strPostGreetingHtml) > 0 And lngGreetingEndPosition = 0 Then
+        strResult = strPostGreetingHtml & strResult
+    End If
 
     If Not blnHasOutputToken And blnAppendOutputLocations Then
         strResult = strResult & "<br><br>" & NEW_HEADER & "<br>" & strOutputLocationsHtml
