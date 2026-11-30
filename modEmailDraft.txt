@@ -107,6 +107,97 @@ End Sub
 
 '-------------------------------------------------------------------------------
 ' Author:        Pawel Ligezka
+' Creation date: 2026-11-30
+' Parameters:    Configuration, exact Outlook scan cutoff, label result.
+' Returns:       ---
+' Description:   Creates a standard Outlook draft for the initial run with no
+'                eligible attachments. Produces no reports and uses existing
+'                recipients, sender, signature, label and save behavior.
+'-------------------------------------------------------------------------------
+Public Sub CreateNoAttachmentsEmailDraft( _
+    ByRef appConfig As TAppConfig, _
+    ByVal dtOutlookScanCutoff As Date, _
+    ByRef blnLabelApplied As Boolean)
+    Const METHOD_NAME As String = "CreateNoAttachmentsEmailDraft"
+    Dim errDescription As String
+    Dim errNumber As Long
+    Dim objMail As Object
+    Dim objOutlook As Object
+    Dim rngTemplate As Excel.Range
+    Dim strBodyHtml As String
+    Dim strSignatureHtml As String
+    Dim strSubject As String
+    Dim strTemplate As String
+
+    If Not DEV_MODE Then On Error GoTo ErrHandler
+
+    strTemplate = appConfig.MailBodyNoAttachments
+    If Len(Trim$(strTemplate)) = 0 Then
+        strTemplate = _
+            "Hi All," & vbCrLf & vbCrLf & _
+            "As of [CHECK_TIME] on [CHECK_DATE], no eligible Cash " & _
+            "Transactions Excel attachments matching the configured " & _
+            "Outlook criteria have been found." & vbCrLf & vbCrLf & _
+            "As a result, no Cash Transactions reports have been " & _
+            "generated for this run." & vbCrLf & vbCrLf & _
+            "We will check again for any new files later."
+    End If
+
+    ' The shared renderer preserves Mapping cell rich text and safely
+    ' substitutes date/time tokens. It must not append report locations.
+    Set rngTemplate = GetMappingMailTemplateCell( _
+        NAME_MAIL_BODY_NO_ATTACHMENTS, strTemplate)
+    strBodyHtml = RenderMailTemplateHtml( _
+        strTemplate, rngTemplate, _
+        Format$(dtOutlookScanCutoff, "dd/mm/yyyy"), _
+        vbNullString, vbNullString, 0, 0, vbNullString, _
+        vbNullString, vbNullString, dtOutlookScanCutoff, _
+        vbNullString, False)
+
+    ' The usual MAIL_SUBJECT remains the base; no second Mapping field needed.
+    strSubject = Trim$(appConfig.MailSubject) & " " & _
+        Format$(dtOutlookScanCutoff, "dd/mm/yyyy") & _
+        " / No eligible Cash Transactions files"
+
+    Set objOutlook = CreateObject("Outlook.Application")
+    Set objMail = objOutlook.CreateItem(0)
+
+    If Len(Trim$(appConfig.MailFrom)) > 0 Then
+        objMail.SentOnBehalfOfName = appConfig.MailFrom
+    End If
+    objMail.To = appConfig.MailTo
+    objMail.Cc = appConfig.MailCc
+    objMail.Subject = strSubject
+    objMail.BodyFormat = 2  ' olFormatHTML; late binding.
+
+    objMail.Display
+    strSignatureHtml = CStr(objMail.HTMLBody)
+    objMail.HTMLBody = _
+        "<div style='font-family:Arial;font-size:11pt;'>" & _
+        strBodyHtml & "</div><br>" & strSignatureHtml
+
+    blnLabelApplied = TryApplyInternalLabel(objMail)
+    objMail.Save
+
+ExitPoint:
+    Set rngTemplate = Nothing
+    Set objMail = Nothing
+    Set objOutlook = Nothing
+    If errNumber <> 0 Then
+        Call VBA.Err.Raise(errNumber, CLASS_NAME & "." & METHOD_NAME, errDescription)
+    End If
+    Exit Sub
+
+ErrHandler:
+    errNumber = VBA.Err.Number
+    errDescription = VBA.Err.Description
+    Call ErrorManager.addError( _
+        CLASS_NAME, METHOD_NAME, errNumber, errDescription)
+    GoTo ExitPoint
+End Sub
+
+'-------------------------------------------------------------------------------
+' Author:        Pawel Ligezka
 ' Creation date: 2026-08-27
 ' Parameters:    arrCombined As Variant; colTeams As Collection
 ' Returns:       String
@@ -751,6 +842,12 @@ Private Function RenderMailTemplateHtml( _
             Case StartsWithMailToken(strTemplate, lngPosition, "[RUN_DATE]", False)
                 lngConsumed = Len("[RUN_DATE]")
                 strValue = strRunDate
+            Case StartsWithMailToken(strTemplate, lngPosition, "[CHECK_DATETIME]", True)
+                lngConsumed = Len("[CHECK_DATETIME]")
+                strValue = Format$(dtOutlookScanCutoff, "dd/mm/yyyy hh:nn")
+            Case StartsWithMailToken(strTemplate, lngPosition, "[CHECK_TIME]", True)
+                lngConsumed = Len("[CHECK_TIME]")
+                strValue = Format$(dtOutlookScanCutoff, "hh:nn")
             Case StartsWithMailToken(strTemplate, lngPosition, "[CHECK_DATE]", False)
                 lngConsumed = Len("[CHECK_DATE]")
                 strValue = strRunDate
