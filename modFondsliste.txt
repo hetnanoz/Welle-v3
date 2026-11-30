@@ -436,9 +436,10 @@ ErrHandler:
     errNumber = VBA.Err.Number
     errDescription = VBA.Err.Description
     lngCopyErrNumber = errNumber
-    ' Local staging is an optional speed optimization. A failed attempt
-    ' must not pollute the shared ErrorManager when direct read-only fallback works.
-    ' The caller prints the error code in the Immediate window.
+    ' BAT exception: a failed local copy is an optional performance failure.
+    ' Do not re-raise or add an expected fallback to the shared ErrorManager.
+    ' The caller logs the error code and opens the same source read-only.
+    ' The normal BAT error path remains active if opening that source fails.
     Debug.Print "Dallas PERF | Optional Fondsliste staging error | " & _
         CStr(errNumber)
     GoTo ExitPoint
