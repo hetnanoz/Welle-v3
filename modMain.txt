@@ -110,12 +110,34 @@ Public Sub RunDallasCashTransactions()
         "Dallas Cash Transactions: downloading Outlook attachments to daily Input folder..."
     Set colAttachmentPaths = DownloadCashTransactionAttachments( _
         appConfig, strInputFolder, dictAttachmentSubjects, dictProcessedMailSubjects, _
-        dtOutlookScanCutoff, blnIsUpdateRun)
+        dtOutlookScanCutoff, True)
 
-    If blnIsUpdateRun And colAttachmentPaths.Count = 0 Then
-        strSuccessMessage = _
-            "No new eligible Cash Transactions attachments were found." & vbCrLf & _
-            "No additional reports or email draft were created."
+    ' No eligible attachment is a business outcome, not an Outlook error.
+    ' Only the first run creates a no-files draft; update runs remain unchanged.
+    If colAttachmentPaths.Count = 0 Then
+        If blnIsUpdateRun Then
+            strSuccessMessage = _
+                "No new eligible Cash Transactions attachments were found." & vbCrLf & _
+                "No additional reports or email draft were created."
+        ElseIf appConfig.CreateEmailDraft Then
+            Call BeginTimedStage( _
+                strCurrentStage, strStageTimings, dtStageStarted, _
+                "creating no-attachments Outlook draft")
+            Application.StatusBar = _
+                "Dallas Cash Transactions: creating no-attachments Outlook draft..."
+            Call CreateNoAttachmentsEmailDraft( _
+                appConfig, dtOutlookScanCutoff, blnEmailLabelApplied)
+            blnEmailDraftCreated = True
+            strSuccessMessage = _
+                "No eligible Cash Transactions Excel attachments were found." & vbCrLf & _
+                "A no-attachments Outlook draft was created for review." & vbCrLf & _
+                "No reports were generated and no messages were archived."
+        Else
+            strSuccessMessage = _
+                "No eligible Cash Transactions Excel attachments were found." & vbCrLf & _
+                "No reports were generated. Email draft creation is disabled " & _
+                "in Mapping (CREATE_EMAIL_DRAFT)."
+        End If
     Else
         Call BeginTimedStage( _
             strCurrentStage, strStageTimings, dtStageStarted, _
@@ -236,7 +258,7 @@ Public Sub RunDallasCashTransactions()
     Call BeginTimedStage( _
         strCurrentStage, strStageTimings, dtStageStarted, _
         "building success summary")
-    If Not (blnIsUpdateRun And colAttachmentPaths.Count = 0) Then
+    If colAttachmentPaths.Count > 0 Then
         strSuccessMessage = BuildSuccessMessage( _
             arrCombined, colTeams, colAttachmentPaths.Count, _
             lngArchivedMailCount, appConfig.ArchiveInputFiles, _
