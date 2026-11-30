@@ -1,8 +1,3 @@
-
-
-
-
-
 Option Explicit
 
 Private Const CLASS_NAME As String = "modMain"
@@ -19,6 +14,8 @@ Public Sub RunDallasCashTransactions()
     Const METHOD_NAME As String = "RunDallasCashTransactions"
     Dim appConfig As TAppConfig
     Dim arrCombined As Variant
+    Dim blnIsUpdateRun As Boolean
+    Dim runChoice As VbMsgBoxResult
     Dim blnEmailDraftCreated As Boolean
     Dim blnEmailLabelApplied As Boolean
     Dim cleanupErrNumber As Long
@@ -55,6 +52,18 @@ Public Sub RunDallasCashTransactions()
     Dim strStageTimings As String
 
     If Not DEV_MODE Then On Error GoTo ErrHandler
+
+    ' Ask before changing Excel state or processing any source files.
+    strCurrentStage = "selecting daily run type"
+    runChoice = MsgBox( _
+        "Is this the first Dallas Cash Transactions run today?" & vbCrLf & vbCrLf & _
+        "YES = First run (standard email)" & vbCrLf & _
+        "NO = Additional waves / Update (mark the email as an update)" & vbCrLf & _
+        "CANCEL = Stop without processing", _
+        vbQuestion Or vbYesNoCancel Or vbDefaultButton1, _
+        "Dallas Cash Transactions - Run type")
+    If runChoice = vbCancel Then Exit Sub
+    blnIsUpdateRun = (runChoice = vbNo)
 
     strCurrentStage = "capturing Excel application state"
     blnPreviousScreenUpdating = Application.ScreenUpdating
@@ -102,101 +111,107 @@ Public Sub RunDallasCashTransactions()
         appConfig, strInputFolder, dictAttachmentSubjects, dictProcessedMailSubjects, _
         dtOutlookScanCutoff)
 
-    Call BeginTimedStage( _
-        strCurrentStage, strStageTimings, dtStageStarted, _
-        "merging input files")
-    Application.StatusBar = "Dallas Cash Transactions: merging input files from disk..."
-    arrCombined = MergeInputFiles( _
-        colAttachmentPaths, appConfig.InputWorksheetName, _
-        dictAttachmentSubjects, dictWaveByKey)
-
-    Call BeginTimedStage( _
-        strCurrentStage, strStageTimings, dtStageStarted, _
-        "deduplicating current transactions")
-    Application.StatusBar = "Dallas Cash Transactions: removing duplicate transactions..."
-    arrCombined = DeduplicateCurrentTransactions(arrCombined)
-
-    Call BeginTimedStage( _
-        strCurrentStage, strStageTimings, dtStageStarted, _
-        "loading latest Fondsliste")
-    Application.StatusBar = "Dallas Cash Transactions: loading the latest Fondsliste..."
-    strLatestFondslistePath = GetLatestFondslistePath(appConfig)
-    Set dictFundTeams = BuildOpenFundTeamDictionary( _
-        strLatestFondslistePath, appConfig.FondslisteLocalCopy, strStageWorkspace)
-
-    Call BeginTimedStage( _
-        strCurrentStage, strStageTimings, dtStageStarted, _
-        "updating Static_Data and enriching transactions")
-    Application.StatusBar = "Dallas Cash Transactions: updating Static_Data..."
-    Call UpdateStaticDataFromFondsliste(dictFundTeams)
-    Set dictAccounts = BuildAccountMappingDictionary()
-    Call EnrichTransactions(arrCombined, dictAccounts)
-
-    Call BeginTimedStage( _
-        strCurrentStage, strStageTimings, dtStageStarted, _
-        "building output destinations")
-    Set colTeams = ParseSupportedTeams(appConfig.SupportedTeams)
-    Set colDestinationRoots = BuildDestinationRoots(appConfig)
-
-    If appConfig.SaveLocal Then
-        strResolvedLocalOutputFolder = BuildDatedFolderPath( _
-            ResolveOutputPath(appConfig.OutputLocalBase), DateValue(dtRunTimestamp))
-    End If
-
-    If appConfig.SaveSharePoint Then
-        strResolvedSharePointOutputFolder = BuildDatedFolderPath( _
-            ResolveOutputPath(appConfig.OutputSharePointBase), DateValue(dtRunTimestamp))
-    End If
-
-    If appConfig.ArchiveInputFiles Then
+    If blnIsUpdateRun And colAttachmentPaths.Count = 0 Then
+        strSuccessMessage = _
+            "No new eligible Cash Transactions attachments were found." & vbCrLf & _
+            "No additional reports or email draft were created."
+    Else
         Call BeginTimedStage( _
             strCurrentStage, strStageTimings, dtStageStarted, _
-            "archiving source input files")
-        Application.StatusBar = _
-            "Dallas Cash Transactions: archiving source input files..."
-        Call PublishInputFilesToDailyFolders( _
-            colAttachmentPaths, colDestinationRoots, _
-            DateValue(dtRunTimestamp), strInputFolder)
-    End If
+            "merging input files")
+        Application.StatusBar = "Dallas Cash Transactions: merging input files from disk..."
+        arrCombined = MergeInputFiles( _
+            colAttachmentPaths, appConfig.InputWorksheetName, _
+            dictAttachmentSubjects, dictWaveByKey)
 
-    Call BeginTimedStage( _
-        strCurrentStage, strStageTimings, dtStageStarted, _
-        "creating daily reports")
-    Application.StatusBar = "Dallas Cash Transactions: creating daily reports..."
-    Call CreateDailyReports( _
-        arrCombined, colTeams, colDestinationRoots, dtRunTimestamp, _
-        strStageWorkspace, appConfig.CreateTeamFiles, dictWaveByKey)
-
-    If appConfig.UpdateHistorical Then
         Call BeginTimedStage( _
             strCurrentStage, strStageTimings, dtStageStarted, _
-            "updating historical master files")
-        Application.StatusBar = "Dallas Cash Transactions: updating historical master files..."
-        Call UpdateHistoricalFiles( _
-            arrCombined, colTeams, colDestinationRoots, _
-            appConfig.CreateTeamFiles)
-    End If
+            "deduplicating current transactions")
+        Application.StatusBar = "Dallas Cash Transactions: removing duplicate transactions..."
+        arrCombined = DeduplicateCurrentTransactions(arrCombined)
 
-    If appConfig.CreateEmailDraft Then
         Call BeginTimedStage( _
             strCurrentStage, strStageTimings, dtStageStarted, _
-            "creating Outlook email draft")
-        Application.StatusBar = "Dallas Cash Transactions: creating Outlook email draft..."
-        Call CreateCashTransactionsEmailDraft( _
-            appConfig, arrCombined, colTeams, dtRunTimestamp, _
-            blnEmailLabelApplied, dtOutlookScanCutoff, _
-            dictProcessedMailSubjects)
-        blnEmailDraftCreated = True
-    End If
+            "loading latest Fondsliste")
+        Application.StatusBar = "Dallas Cash Transactions: loading the latest Fondsliste..."
+        strLatestFondslistePath = GetLatestFondslistePath(appConfig)
+        Set dictFundTeams = BuildOpenFundTeamDictionary( _
+            strLatestFondslistePath, appConfig.FondslisteLocalCopy, strStageWorkspace)
 
-    If appConfig.ArchiveOutlookMessages Then
         Call BeginTimedStage( _
             strCurrentStage, strStageTimings, dtStageStarted, _
-            "archiving processed Outlook messages")
-        Application.StatusBar = _
-            "Dallas Cash Transactions: archiving processed Outlook messages..."
-        lngArchivedMailCount = ArchiveProcessedOutlookMessages( _
-            appConfig, dictProcessedMailSubjects)
+            "updating Static_Data and enriching transactions")
+        Application.StatusBar = "Dallas Cash Transactions: updating Static_Data..."
+        Call UpdateStaticDataFromFondsliste(dictFundTeams)
+        Set dictAccounts = BuildAccountMappingDictionary()
+        Call EnrichTransactions(arrCombined, dictAccounts)
+
+        Call BeginTimedStage( _
+            strCurrentStage, strStageTimings, dtStageStarted, _
+            "building output destinations")
+        Set colTeams = ParseSupportedTeams(appConfig.SupportedTeams)
+        Set colDestinationRoots = BuildDestinationRoots(appConfig)
+
+        If appConfig.SaveLocal Then
+            strResolvedLocalOutputFolder = BuildDatedFolderPath( _
+                ResolveOutputPath(appConfig.OutputLocalBase), DateValue(dtRunTimestamp))
+        End If
+
+        If appConfig.SaveSharePoint Then
+            strResolvedSharePointOutputFolder = BuildDatedFolderPath( _
+                ResolveOutputPath(appConfig.OutputSharePointBase), DateValue(dtRunTimestamp))
+        End If
+
+        If appConfig.ArchiveInputFiles Then
+            Call BeginTimedStage( _
+                strCurrentStage, strStageTimings, dtStageStarted, _
+                "archiving source input files")
+            Application.StatusBar = _
+                "Dallas Cash Transactions: archiving source input files..."
+            Call PublishInputFilesToDailyFolders( _
+                colAttachmentPaths, colDestinationRoots, _
+                DateValue(dtRunTimestamp), strInputFolder)
+        End If
+
+        Call BeginTimedStage( _
+            strCurrentStage, strStageTimings, dtStageStarted, _
+            "creating daily reports")
+        Application.StatusBar = "Dallas Cash Transactions: creating daily reports..."
+        Call CreateDailyReports( _
+            arrCombined, colTeams, colDestinationRoots, dtRunTimestamp, _
+            strStageWorkspace, appConfig.CreateTeamFiles, dictWaveByKey)
+
+        If appConfig.UpdateHistorical Then
+            Call BeginTimedStage( _
+                strCurrentStage, strStageTimings, dtStageStarted, _
+                "updating historical master files")
+            Application.StatusBar = "Dallas Cash Transactions: updating historical master files..."
+            Call UpdateHistoricalFiles( _
+                arrCombined, colTeams, colDestinationRoots, _
+                appConfig.CreateTeamFiles)
+        End If
+
+        If appConfig.CreateEmailDraft Then
+            Call BeginTimedStage( _
+                strCurrentStage, strStageTimings, dtStageStarted, _
+                "creating Outlook email draft")
+            Application.StatusBar = "Dallas Cash Transactions: creating Outlook email draft..."
+            Call CreateCashTransactionsEmailDraft( _
+                appConfig, arrCombined, colTeams, dtRunTimestamp, _
+                blnEmailLabelApplied, dtOutlookScanCutoff, _
+                dictProcessedMailSubjects, blnIsUpdateRun)
+            blnEmailDraftCreated = True
+        End If
+
+        If appConfig.ArchiveOutlookMessages Then
+            Call BeginTimedStage( _
+                strCurrentStage, strStageTimings, dtStageStarted, _
+                "archiving processed Outlook messages")
+            Application.StatusBar = _
+                "Dallas Cash Transactions: archiving processed Outlook messages..."
+            lngArchivedMailCount = ArchiveProcessedOutlookMessages( _
+                appConfig, dictProcessedMailSubjects)
+        End If
     End If
 
     Call BeginTimedStage( _
@@ -210,12 +225,14 @@ Public Sub RunDallasCashTransactions()
     Call BeginTimedStage( _
         strCurrentStage, strStageTimings, dtStageStarted, _
         "building success summary")
-    strSuccessMessage = BuildSuccessMessage( _
-        arrCombined, colTeams, colAttachmentPaths.Count, _
-        lngArchivedMailCount, appConfig.ArchiveInputFiles, _
-        appConfig.ArchiveOutlookMessages, appConfig.CreateEmailDraft, _
-        blnEmailDraftCreated, blnEmailLabelApplied, _
-        strResolvedLocalOutputFolder, strResolvedSharePointOutputFolder)
+    If Not (blnIsUpdateRun And colAttachmentPaths.Count = 0) Then
+        strSuccessMessage = BuildSuccessMessage( _
+            arrCombined, colTeams, colAttachmentPaths.Count, _
+            lngArchivedMailCount, appConfig.ArchiveInputFiles, _
+            appConfig.ArchiveOutlookMessages, appConfig.CreateEmailDraft, _
+            blnEmailDraftCreated, blnEmailLabelApplied, _
+            strResolvedLocalOutputFolder, strResolvedSharePointOutputFolder)
+    End If
 
     Call CompleteTimedStage(strCurrentStage, strStageTimings, dtStageStarted)
     If SHOW_STAGE_TIMINGS Then
@@ -874,9 +891,5 @@ ErrHandler:
     End If
     GoTo ExitPoint
 End Function
-
-
-
-
 
 
