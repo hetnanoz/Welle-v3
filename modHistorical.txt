@@ -1086,12 +1086,16 @@ Private Sub SaveHistoricalWorkbookProtected( _
 
     Const METHOD_NAME As String = "SaveHistoricalWorkbookProtected"
     Dim blnPreviousDisplayAlerts As Boolean
+    Dim blnDisplayAlertsCaptured As Boolean
+    Dim cleanupErrNumber As Long
     Dim errDescription As String
     Dim errNumber As Long
+    Dim strCleanupDescription As String
 
     If Not DEV_MODE Then On Error GoTo ErrHandler
 
     blnPreviousDisplayAlerts = Application.DisplayAlerts
+    blnDisplayAlertsCaptured = True
     Application.DisplayAlerts = False
 
     If blnNewWorkbook Then
@@ -1105,7 +1109,17 @@ Private Sub SaveHistoricalWorkbookProtected( _
     End If
 
 ExitPoint:
-    Application.DisplayAlerts = blnPreviousDisplayAlerts
+    If blnDisplayAlertsCaptured Then
+        cleanupErrNumber = RestoreHistoricalDisplayAlertsSafely( _
+            blnPreviousDisplayAlerts, strCleanupDescription)
+
+        ' Never replace the primary save failure with a cleanup failure.
+        If errNumber = 0 And cleanupErrNumber <> 0 Then
+            errNumber = cleanupErrNumber
+            errDescription = "Could not restore Excel DisplayAlerts: " & strCleanupDescription
+        End If
+    End If
+
     If errNumber <> 0 Then
         Call VBA.Err.Raise(errNumber, CLASS_NAME & "." & METHOD_NAME, errDescription)
     End If
@@ -1119,6 +1133,38 @@ ErrHandler:
         "historicalPath", strHistoricalPath)
     GoTo ExitPoint
 End Sub
+
+'-------------------------------------------------------------------------------
+' Author:        Pawel Ligezka
+' Creation date: 2026-11-30
+' Parameters:    Previous DisplayAlerts state; description is an output parameter.
+' Returns:       Long (0 when the Excel state was restored)
+' Description:   Isolated BAT cleanup; returns failure without hiding the original save error.
+'-------------------------------------------------------------------------------
+Private Function RestoreHistoricalDisplayAlertsSafely( _
+    ByVal blnPreviousDisplayAlerts As Boolean, _
+    ByRef strCleanupDescription As String) As Long
+
+    Const METHOD_NAME As String = "RestoreHistoricalDisplayAlertsSafely"
+    Dim errDescription As String
+    Dim errNumber As Long
+
+    If Not DEV_MODE Then On Error GoTo ErrHandler
+
+    Application.DisplayAlerts = blnPreviousDisplayAlerts
+
+ExitPoint:
+    RestoreHistoricalDisplayAlertsSafely = errNumber
+    Exit Function
+
+ErrHandler:
+    errNumber = VBA.Err.Number
+    errDescription = VBA.Err.Description
+    strCleanupDescription = errDescription
+    Call ErrorManager.addError( _
+        CLASS_NAME, METHOD_NAME, errNumber, errDescription)
+    GoTo ExitPoint
+End Function
 
 '-------------------------------------------------------------------------------
 ' Author:        Pawel Ligezka
