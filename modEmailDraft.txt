@@ -1,3 +1,5 @@
+
+
 Option Explicit
 
 Private Const CLASS_NAME As String = "modEmailDraft"
@@ -591,14 +593,16 @@ Private Function BuildProcessedWaveEmailsTableHtml( _
             arrReceivedDates(lngPrevious + 1) = dblSavedTime
         Next lngIndex
 
-        strResult = "<table width='100%' cellspacing='0' cellpadding='5' " & _
-            "style='border-collapse:collapse;font-family:Arial;font-size:10pt;" & _
-            "color:#202020;'>" & _
+        ' Compact table: Wave ~50%, subject ~70%, received ~50% of prior widths.
+        ' Overall width shrinks to 62%; column shares are 10% / 69% / 21%.
+        strResult = "<table width='62%' cellspacing='0' cellpadding='5' " & _
+            "style='border-collapse:collapse;table-layout:fixed;" & _
+            "font-family:Arial;font-size:10pt;color:#202020;'>" & _
             "<tr style='background-color:#e9eef4;color:#202020;'>" & _
-            "<th width='12%' align='left' style='border:1px solid #cccccc;'>Wave</th>" & _
-            "<th width='62%' align='left' style='border:1px solid #cccccc;'>" & _
+            "<th width='10%' align='left' style='border:1px solid #cccccc;'>Wave</th>" & _
+            "<th width='69%' align='left' style='border:1px solid #cccccc;'>" & _
             "Source email subject</th>" & _
-            "<th width='26%' align='right' style='border:1px solid #cccccc;'>" & _
+            "<th width='21%' align='right' style='border:1px solid #cccccc;'>" & _
             "Received (local time)</th></tr>"
 
         For lngIndex = LBound(arrMailKeys) To UBound(arrMailKeys)
@@ -618,7 +622,7 @@ Private Function BuildProcessedWaveEmailsTableHtml( _
                 "<td valign='top' style='border:1px solid #cccccc;'>" & _
                 HtmlEncode(strSubject) & "</td>" & _
                 "<td align='right' valign='top' " & _
-                "style='border:1px solid #cccccc;white-space:nowrap;'>" & _
+                "style='border:1px solid #cccccc;white-space:normal;'>" & _
                 HtmlEncode(strReceivedAt) & "</td></tr>"
         Next lngIndex
 
@@ -1532,3 +1536,7 @@ ErrHandler:
     blnResult = False
     GoTo ExitPoint
 End Function
+
+
+
+
