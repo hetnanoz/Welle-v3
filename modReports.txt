@@ -157,7 +157,8 @@ Public Sub CreateDailyReports( _
     ByVal colDestinationRoots As Collection, _
     ByVal dtRunTimestamp As Date, _
     ByVal strWorkspace As String, _
-    ByVal blnCreateTeamFiles As Boolean)
+    ByVal blnCreateTeamFiles As Boolean, _
+    ByVal dictWaveByKey As Object)
     Const METHOD_NAME As String = "CreateDailyReports"
     Dim arrTeamData As Variant
     Dim arrUnknownData As Variant
@@ -179,7 +180,7 @@ Public Sub CreateDailyReports( _
     strFileName = REPORT_COMBINED_PREFIX & strDateToken & "_" & strTimeToken & ".xlsx"
     Call PublishReport( _
         arrCombined, strFileName, colDestinationRoots, _
-        DateValue(dtRunTimestamp), strWorkspace, False, True)
+        DateValue(dtRunTimestamp), strWorkspace, False, True, dictWaveByKey)
 
     If blnCreateTeamFiles Then
         arrUnknownData = FilterUnknownTransactions(arrCombined)
@@ -189,7 +190,7 @@ Public Sub CreateDailyReports( _
                 strDateToken & "_" & strTimeToken & ".xlsx"
             Call PublishReport( _
                 arrUnknownData, strFileName, colDestinationRoots, _
-                DateValue(dtRunTimestamp), strWorkspace, True, False)
+                DateValue(dtRunTimestamp), strWorkspace, True, False, Nothing)
         End If
 
         arrUnknownData = Empty
@@ -208,7 +209,7 @@ Public Sub CreateDailyReports( _
 
                 Call PublishReport( _
                     arrTeamData, strFileName, colDestinationRoots, _
-                    DateValue(dtRunTimestamp), strWorkspace, False, False)
+                    DateValue(dtRunTimestamp), strWorkspace, False, False, Nothing)
             End If
 
             arrTeamData = Empty
@@ -242,7 +243,8 @@ Private Sub PublishReport( _
     ByVal dtReportDate As Date, _
     ByVal strWorkspace As String, _
     ByVal blnUnknownReport As Boolean, _
-    ByVal blnCombinedReport As Boolean)
+    ByVal blnCombinedReport As Boolean, _
+    ByVal dictWaveByKey As Object)
     Const METHOD_NAME As String = "PublishReport"
     Dim errDescription As String
     Dim errNumber As Long
@@ -255,7 +257,7 @@ Private Sub PublishReport( _
     strStagePath = CombinePath(strWorkspace, strFileName)
     Call DeleteFileIfExists(strStagePath)
     Call CreateReportWorkbook( _
-        arrReport, strStagePath, blnUnknownReport, blnCombinedReport)
+        arrReport, strStagePath, blnUnknownReport, blnCombinedReport, dictWaveByKey)
 
     For lngRoot = 1 To colDestinationRoots.Count
         strDailyFolder = BuildDatedFolderPath(CStr(colDestinationRoots(lngRoot)), dtReportDate)
@@ -289,12 +291,18 @@ Private Sub CreateReportWorkbook( _
     ByRef arrReport As Variant, _
     ByVal strStagePath As String, _
     ByVal blnUnknownReport As Boolean, _
-    ByVal blnCombinedReport As Boolean)
+    ByVal blnCombinedReport As Boolean, _
+    ByVal dictWaveByKey As Object)
     Const METHOD_NAME As String = "CreateReportWorkbook"
     Dim blnCloseRequired As Boolean
     Dim cleanupErrNumber As Long
     Dim errDescription As String
     Dim errNumber As Long
+    Dim arrDailyCombined As Variant
+    Dim lngColumn As Long
+    Dim lngDataRow As Long
+    Dim lngLastColumn As Long
+    Dim strKey As String
     Dim handlerErrDescription As String
     Dim handlerErrNumber As Long
     Dim lngHeaderRow As Long
@@ -316,17 +324,57 @@ Private Sub CreateReportWorkbook( _
     End If
 
     lngLastSheetRow = lngHeaderRow + UBound(arrReport, 1) - 1
-    wksTransactions.Range( _
-        wksTransactions.Cells(lngHeaderRow, 1), _
-        wksTransactions.Cells( _
-            lngLastSheetRow, OUTPUT_COLUMN_COUNT)).Value2 = arrReport
+    lngLastColumn = OUTPUT_COLUMN_COUNT
+
+    If blnCombinedReport Then
+        If dictWaveByKey Is Nothing Then
+            Call VBA.Err.Raise( _
+                ERROR_OUTPUT, METHOD_NAME, "Wave provenance dictionary is unavailable.")
+        End If
+        lngLastColumn = DAILY_COMBINED_COLUMN_COUNT
+        ReDim arrDailyCombined( _
+            1 To UBound(arrReport, 1), 1 To DAILY_COMBINED_COLUMN_COUNT)
+
+        For lngDataRow = 1 To UBound(arrReport, 1)
+            For lngColumn = 1 To OUTPUT_USER_ID_COLUMN - 1
+                arrDailyCombined(lngDataRow, lngColumn) = _
+                    arrReport(lngDataRow, lngColumn)
+            Next lngColumn
+
+            If lngDataRow = 1 Then
+                arrDailyCombined(lngDataRow, DAILY_COMBINED_WAVE_COLUMN) = "Wave"
+            Else
+                strKey = BuildTransactionKey(arrReport, lngDataRow)
+                If Not dictWaveByKey.Exists(strKey) Then
+                    Call VBA.Err.Raise( _
+                        ERROR_OUTPUT, METHOD_NAME, _
+                        "Missing Wave provenance for a daily transaction.")
+                End If
+                arrDailyCombined(lngDataRow, DAILY_COMBINED_WAVE_COLUMN) = _
+                    CStr(dictWaveByKey(strKey))
+            End If
+
+            arrDailyCombined(lngDataRow, DAILY_COMBINED_USER_ID_COLUMN) = _
+                arrReport(lngDataRow, OUTPUT_USER_ID_COLUMN)
+        Next lngDataRow
+
+        wksTransactions.Range( _
+            wksTransactions.Cells(lngHeaderRow, 1), _
+            wksTransactions.Cells(lngLastSheetRow, lngLastColumn)).Value2 = _
+            arrDailyCombined
+    Else
+        wksTransactions.Range( _
+            wksTransactions.Cells(lngHeaderRow, 1), _
+            wksTransactions.Cells(lngLastSheetRow, lngLastColumn)).Value2 = _
+            arrReport
+    End If
 
     Call FormatTransactionWorksheet( _
         wksTransactions, lngHeaderRow, lngLastSheetRow, blnCombinedReport)
 
     If blnCombinedReport Then
         Call EnsureCombinedDashboard( _
-            wkbOutput, wksTransactions, lngLastSheetRow, True)
+            wkbOutput, wksTransactions, lngLastSheetRow, True, True)
     End If
 
     If blnUnknownReport Then
@@ -442,17 +490,21 @@ Private Sub FormatTransactionWorksheet( _
     Const METHOD_NAME As String = "FormatTransactionWorksheet"
     Dim errDescription As String
     Dim errNumber As Long
+    Dim lngLastColumn As Long
     Dim rngTable As Excel.Range
 
     If Not DEV_MODE Then On Error GoTo ErrHandler
 
+    lngLastColumn = OUTPUT_COLUMN_COUNT
+    If blnCombinedReport Then lngLastColumn = DAILY_COMBINED_COLUMN_COUNT
+
     Set rngTable = wksTransactions.Range( _
         wksTransactions.Cells(lngHeaderRow, 1), _
-        wksTransactions.Cells(lngLastRow, OUTPUT_COLUMN_COUNT))
+        wksTransactions.Cells(lngLastRow, lngLastColumn))
 
     With wksTransactions.Range( _
         wksTransactions.Cells(lngHeaderRow, 1), _
-        wksTransactions.Cells(lngHeaderRow, OUTPUT_COLUMN_COUNT))
+        wksTransactions.Cells(lngHeaderRow, lngLastColumn))
 
         .Font.Bold = True
         .Font.Name = OUTPUT_HEADER_FONT_NAME
@@ -470,6 +522,9 @@ Private Sub FormatTransactionWorksheet( _
     wksTransactions.Columns("R:S").NumberFormat = "#,##0.00"
     wksTransactions.Columns("V:V").NumberFormat = OUTPUT_TIMESTAMP_NUMBER_FORMAT
     wksTransactions.Columns("W:W").NumberFormat = "@"
+    If blnCombinedReport Then
+        wksTransactions.Columns("X:X").NumberFormat = "@"
+    End If
     Call AutoFitColumnsWithPadding(rngTable.Columns, 2)
 
 ExitPoint:
