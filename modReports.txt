@@ -299,6 +299,8 @@ Private Sub CreateReportWorkbook( _
     Dim errDescription As String
     Dim errNumber As Long
     Dim arrDailyCombined As Variant
+    Dim lngMissingWaveRows As Long
+    Dim strWave As String
     Dim lngColumn As Long
     Dim lngDataRow As Long
     Dim lngLastColumn As Long
@@ -327,10 +329,7 @@ Private Sub CreateReportWorkbook( _
     lngLastColumn = OUTPUT_COLUMN_COUNT
 
     If blnCombinedReport Then
-        If dictWaveByKey Is Nothing Then
-            Call VBA.Err.Raise( _
-                ERROR_OUTPUT, METHOD_NAME, "Wave provenance dictionary is unavailable.")
-        End If
+        ' Wave is optional metadata: an unavailable lookup cannot block reports.
         lngLastColumn = DAILY_COMBINED_COLUMN_COUNT
         ReDim arrDailyCombined( _
             1 To UBound(arrReport, 1), 1 To DAILY_COMBINED_COLUMN_COUNT)
@@ -344,14 +343,18 @@ Private Sub CreateReportWorkbook( _
             If lngDataRow = 1 Then
                 arrDailyCombined(lngDataRow, DAILY_COMBINED_WAVE_COLUMN) = "Wave"
             Else
-                strKey = BuildTransactionKey(arrReport, lngDataRow)
-                If Not dictWaveByKey.Exists(strKey) Then
-                    Call VBA.Err.Raise( _
-                        ERROR_OUTPUT, METHOD_NAME, _
-                        "Missing Wave provenance for a daily transaction.")
+                strWave = WAVE_ERROR_LABEL
+                If Not dictWaveByKey Is Nothing Then
+                    strKey = BuildTransactionKey(arrReport, lngDataRow)
+                    If dictWaveByKey.Exists(strKey) Then
+                        strWave = Trim$(CStr(dictWaveByKey(strKey)))
+                    End If
                 End If
-                arrDailyCombined(lngDataRow, DAILY_COMBINED_WAVE_COLUMN) = _
-                    CStr(dictWaveByKey(strKey))
+                If Len(strWave) = 0 Then strWave = WAVE_ERROR_LABEL
+                If StrComp(strWave, WAVE_ERROR_LABEL, vbBinaryCompare) = 0 Then
+                    lngMissingWaveRows = lngMissingWaveRows + 1
+                End If
+                arrDailyCombined(lngDataRow, DAILY_COMBINED_WAVE_COLUMN) = strWave
             End If
 
             arrDailyCombined(lngDataRow, DAILY_COMBINED_USER_ID_COLUMN) = _
@@ -362,6 +365,11 @@ Private Sub CreateReportWorkbook( _
             wksTransactions.Cells(lngHeaderRow, 1), _
             wksTransactions.Cells(lngLastSheetRow, lngLastColumn)).Value2 = _
             arrDailyCombined
+
+        If lngMissingWaveRows > 0 Then
+            Debug.Print "Dallas PERF | daily rows marked WAVE ERROR | " & _
+                CStr(lngMissingWaveRows)
+        End If
     Else
         wksTransactions.Range( _
             wksTransactions.Cells(lngHeaderRow, 1), _
