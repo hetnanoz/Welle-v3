@@ -44,6 +44,7 @@ Public Sub RunDallasCashTransactions()
     Dim strResolvedSharePointOutputFolder As String
     Dim strStageWorkspace As String
     Dim strSuccessMessage As String
+    Dim strWorkspaceCleanupWarning As String
     Dim varPreviousStatusBar As Variant
     Dim xlPreviousCalculation As XlCalculation
     Dim dtRunTimestamp As Date
@@ -109,7 +110,7 @@ Public Sub RunDallasCashTransactions()
         "Dallas Cash Transactions: downloading Outlook attachments to daily Input folder..."
     Set colAttachmentPaths = DownloadCashTransactionAttachments( _
         appConfig, strInputFolder, dictAttachmentSubjects, dictProcessedMailSubjects, _
-        dtOutlookScanCutoff)
+        dtOutlookScanCutoff, blnIsUpdateRun)
 
     If blnIsUpdateRun And colAttachmentPaths.Count = 0 Then
         strSuccessMessage = _
@@ -218,7 +219,17 @@ Public Sub RunDallasCashTransactions()
         strCurrentStage, strStageTimings, dtStageStarted, _
         "cleaning temporary workspace")
     If Len(strStageWorkspace) > 0 Then
-        Call DeleteFolderIfExists(strStageWorkspace)
+        ' This is housekeeping only: finished reports must not fail because
+        ' antivirus/sync temporarily prevents deleting the workspace.
+        cleanupErrNumber = DeleteDiagnosticWorkspaceSafely(strStageWorkspace, True)
+        If cleanupErrNumber <> 0 Then
+            strWorkspaceCleanupWarning = _
+                "WARNING: Temporary workspace cleanup failed (error " & _
+                CStr(cleanupErrNumber) & "). Delete it manually when available:" & _
+                vbCrLf & strStageWorkspace
+            Debug.Print "Dallas WARNING | Temporary workspace cleanup | " & _
+                CStr(cleanupErrNumber)
+        End If
         strStageWorkspace = vbNullString
     End If
 
@@ -232,6 +243,11 @@ Public Sub RunDallasCashTransactions()
             appConfig.ArchiveOutlookMessages, appConfig.CreateEmailDraft, _
             blnEmailDraftCreated, blnEmailLabelApplied, _
             strResolvedLocalOutputFolder, strResolvedSharePointOutputFolder)
+    End If
+
+    If Len(strWorkspaceCleanupWarning) > 0 Then
+        strSuccessMessage = strSuccessMessage & vbCrLf & vbCrLf & _
+            strWorkspaceCleanupWarning
     End If
 
     Call CompleteTimedStage(strCurrentStage, strStageTimings, dtStageStarted)
