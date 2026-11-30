@@ -1,6 +1,3 @@
-
-
-
 Option Explicit
 
 Private Const CLASS_NAME As String = "modOutlook"
@@ -19,7 +16,8 @@ Public Function DownloadCashTransactionAttachments( _
     ByVal strWorkspace As String, _
     ByRef dictAttachmentSubjects As Object, _
     ByRef dictProcessedMailSubjects As Object, _
-    ByRef dtOutlookScanCutoff As Date) As Collection
+    ByRef dtOutlookScanCutoff As Date, _
+    Optional ByVal blnAllowNoAttachments As Boolean = False) As Collection
     Const METHOD_NAME As String = "DownloadCashTransactionAttachments"
     Dim blnSenderMatches As Boolean
     Dim colAttachmentPaths As Collection
@@ -233,7 +231,9 @@ Public Function DownloadCashTransactionAttachments( _
     Debug.Print "Dallas PERF | Outlook EX lookups / cached hits | " & _
         lngSenderResolutions & " / " & lngCacheHits
 
-    If colAttachmentPaths.Count = 0 Then
+    ' An empty UPDATE is a valid outcome, not a failed Outlook operation.
+    ' On the initial run preserve the original strict validation.
+    If colAttachmentPaths.Count = 0 And Not blnAllowNoAttachments Then
         If Len(Trim$(appConfig.OutlookSenderEmail)) > 0 Then
             Call VBA.Err.Raise( _
                 ERROR_OUTLOOK, METHOD_NAME, _
@@ -1288,7 +1288,3 @@ ErrHandler:
     Call ErrorManager.addError(CLASS_NAME, METHOD_NAME, errNumber, errDescription)
     GoTo ExitPoint
 End Function
-
-
-
-
