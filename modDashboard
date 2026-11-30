@@ -17,16 +17,12 @@ Public Sub EnsureCombinedDashboard( _
     Optional ByVal blnEnableWaveSlicer As Boolean = False)
 
     Const METHOD_NAME As String = "EnsureCombinedDashboard"
-    Dim blnRebuildSlicers As Boolean
+    Dim blnSlicersReady As Boolean
     Dim errDescription As String
     Dim errNumber As Long
     Dim lstTransactions As Excel.ListObject
-    Dim scFund As Excel.SlicerCache
-    Dim scTeam As Excel.SlicerCache
-    Dim scWave As Excel.SlicerCache
-    Dim slFund As Excel.Slicer
-    Dim slTeam As Excel.Slicer
-    Dim slWave As Excel.Slicer
+    Dim rngWarning As Excel.Range
+    Dim strSlicerWarning As String
     Dim strStage As String
 
     If Not DEV_MODE Then On Error GoTo ErrHandler
@@ -47,6 +43,82 @@ Public Sub EnsureCombinedDashboard( _
     strStage = "create or resize transaction table"
     Set lstTransactions = EnsureTransactionsTable( _
         wksTransactions, lngLastRow, blnEnableWaveSlicer)
+
+    strStage = "configure optional slicers"
+    blnSlicersReady = TryConfigureCombinedSlicers( _
+        wkbTarget, wksTransactions, lstTransactions, _
+        blnForceRebuild, blnEnableWaveSlicer, strSlicerWarning)
+
+    strStage = "ensure usable table filters"
+    lstTransactions.ShowAutoFilter = True
+
+    Set rngWarning = wksTransactions.Cells(COMBINED_TABLE_HEADER_ROW - 1, 1)
+    If Not blnSlicersReady Then
+        ' Do not present a partially formatted workbook as fully successful.
+        rngWarning.Value2 = _
+            "WARNING: Dallas slicers unavailable. Use the table header filters."
+        rngWarning.Font.Bold = True
+        rngWarning.Font.Color = vbRed
+        Debug.Print "Dallas WARNING | " & strSlicerWarning
+    ElseIf Not IsError(rngWarning.Value2) Then
+        If CStr(rngWarning.Value2) = _
+            "WARNING: Dallas slicers unavailable. Use the table header filters." Then
+            rngWarning.ClearContents
+        End If
+    End If
+
+    strStage = "create or update IMPORTANT message"
+    Call EnsureImportantMessage(wksTransactions, blnEnableWaveSlicer)
+
+ExitPoint:
+    Set rngWarning = Nothing
+    Set lstTransactions = Nothing
+
+    If errNumber <> 0 Then
+        Call VBA.Err.Raise( _
+            errNumber, CLASS_NAME & "." & METHOD_NAME, errDescription)
+    End If
+    Exit Sub
+
+ErrHandler:
+    errNumber = VBA.Err.Number
+    errDescription = VBA.Err.Description
+    errDescription = "Dashboard stage: " & strStage & ". " & errDescription
+    Call ErrorManager.addError( _
+        CLASS_NAME, METHOD_NAME, errNumber, errDescription, _
+        "stage", strStage)
+    GoTo ExitPoint
+End Sub
+
+'-------------------------------------------------------------------------------
+' Author:        Pawel Ligezka
+' Creation date: 2026-11-30
+' Parameters:    Workbook, sheet, table, rebuild flag, Wave flag and warning.
+' Returns:       Boolean (True = all slicers configured)
+' Description:   Isolates optional slicer failures from valid transaction data.
+'-------------------------------------------------------------------------------
+Private Function TryConfigureCombinedSlicers( _
+    ByVal wkbTarget As Excel.Workbook, _
+    ByVal wksTransactions As Excel.Worksheet, _
+    ByVal lstTransactions As Excel.ListObject, _
+    ByVal blnForceRebuild As Boolean, _
+    ByVal blnEnableWaveSlicer As Boolean, _
+    ByRef strWarning As String) As Boolean
+
+    Const METHOD_NAME As String = "TryConfigureCombinedSlicers"
+    Dim blnRebuildSlicers As Boolean
+    Dim blnResult As Boolean
+    Dim errDescription As String
+    Dim errNumber As Long
+    Dim scFund As Excel.SlicerCache
+    Dim scTeam As Excel.SlicerCache
+    Dim scWave As Excel.SlicerCache
+    Dim slFund As Excel.Slicer
+    Dim slTeam As Excel.Slicer
+    Dim slWave As Excel.Slicer
+    Dim strStage As String
+
+    If Not DEV_MODE Then On Error GoTo ErrHandler
 
     strStage = "find existing slicers"
     Set slTeam = FindOwnedSlicer(wkbTarget, SLICER_TEAM_NAME)
@@ -92,8 +164,7 @@ Public Sub EnsureCombinedDashboard( _
         End If
     End If
 
-    ' Existing slicers already have their layout. Avoid resetting properties
-    ' during historical updates, which can raise Error 5 in some Excel states.
+    ' Reuse existing layout during historical updates to avoid Error 5.
     If blnRebuildSlicers Then
         strStage = "apply Team slicer layout"
         Call ApplyTeamSlicerLayout(slTeam)
@@ -107,8 +178,7 @@ Public Sub EnsureCombinedDashboard( _
         End If
     End If
 
-    strStage = "create or update IMPORTANT message"
-    Call EnsureImportantMessage(wksTransactions, blnEnableWaveSlicer)
+    blnResult = True
 
 ExitPoint:
     Set slFund = Nothing
@@ -117,23 +187,21 @@ ExitPoint:
     Set scFund = Nothing
     Set scTeam = Nothing
     Set scWave = Nothing
-    Set lstTransactions = Nothing
-
-    If errNumber <> 0 Then
-        Call VBA.Err.Raise( _
-            errNumber, CLASS_NAME & "." & METHOD_NAME, errDescription)
-    End If
-    Exit Sub
+    TryConfigureCombinedSlicers = blnResult
+    Exit Function
 
 ErrHandler:
     errNumber = VBA.Err.Number
     errDescription = VBA.Err.Description
-    errDescription = "Dashboard stage: " & strStage & ". " & errDescription
+    strWarning = "Slicer stage: " & strStage & ". Error " & _
+        CStr(errNumber) & ": " & errDescription
+    ' Optional slicer appearance is not a data-integrity failure.
+    ' Retain the standard BAT log and report a visible workbook warning.
     Call ErrorManager.addError( _
-        CLASS_NAME, METHOD_NAME, errNumber, errDescription, _
+        CLASS_NAME, METHOD_NAME, errNumber, strWarning, _
         "stage", strStage)
     GoTo ExitPoint
-End Sub
+End Function
 
 '-------------------------------------------------------------------------------
 ' Author:        Pawel Ligezka
