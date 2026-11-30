@@ -85,6 +85,8 @@ Public Sub LoadConfiguration(ByRef appConfig As TAppConfig)
         appConfig.MailBody = ReadOptionalText(strConfigName)
         strConfigName = NAME_MAIL_BODY_NO_TEAMS
         appConfig.MailBodyNoTeams = ReadOptionalText(strConfigName)
+        strConfigName = NAME_MAIL_BODY_NO_ATTACHMENTS
+        appConfig.MailBodyNoAttachments = ReadOptionalTextIfDefined(strConfigName)
         strConfigName = NAME_MAIL_BODY_COMBINED_ONLY
         appConfig.MailBodyCombinedOnly = ReadOptionalTextIfDefined(strConfigName)
         strConfigName = NAME_MAIL_UPDATE_SUBJECT_PREFIX
