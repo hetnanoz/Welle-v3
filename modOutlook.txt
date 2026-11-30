@@ -15,7 +15,8 @@ Public Function DownloadCashTransactionAttachments( _
     ByRef appConfig As TAppConfig, _
     ByVal strWorkspace As String, _
     ByRef dictAttachmentSubjects As Object, _
-    ByRef dictProcessedMailSubjects As Object) As Collection
+    ByRef dictProcessedMailSubjects As Object, _
+    ByRef dtOutlookScanCutoff As Date) As Collection
     Const METHOD_NAME As String = "DownloadCashTransactionAttachments"
     Dim blnSenderMatches As Boolean
     Dim colAttachmentPaths As Collection
@@ -89,6 +90,8 @@ Public Function DownloadCashTransactionAttachments( _
     dblStarted = CDbl(VBA.Timer)
     Set objItems = objSourceFolder.Items
     strFilter = BuildSubjectFilter(appConfig.OutlookSubjectPrefix)
+    ' Snapshot the scan time. Late-arriving waves are left for the next run.
+    dtOutlookScanCutoff = Now
     Set objRestrictedItems = objItems.Restrict(strFilter)
     lngRestrictedCount = CLng(objRestrictedItems.Count)
     dblFilterSeconds = ElapsedOutlookSeconds(dblStarted)
@@ -101,7 +104,8 @@ Public Function DownloadCashTransactionAttachments( _
             Set objMail = objItem
             strCurrentMailSubject = CStr(objMail.Subject)
 
-            If SubjectContainsConfiguredPhrase( _
+            If CDate(objMail.ReceivedTime) <= dtOutlookScanCutoff And _
+                SubjectContainsConfiguredPhrase( _
                 strCurrentMailSubject, appConfig.OutlookSubjectPrefix) Then
 
                 lngSubjectMatches = lngSubjectMatches + 1
@@ -208,6 +212,8 @@ Public Function DownloadCashTransactionAttachments( _
         Format$(dblSessionSeconds, "0.0") & " s"
     Debug.Print "Dallas PERF | Outlook source folder resolve | " & _
         Format$(dblFolderSeconds, "0.0") & " s"
+    Debug.Print "Dallas PERF | Outlook scan cutoff | " & _
+        Format$(dtOutlookScanCutoff, "yyyy-mm-dd hh:nn:ss")
     Debug.Print "Dallas PERF | Outlook Restrict and Count | " & _
         Format$(dblFilterSeconds, "0.0") & " s"
     Debug.Print "Dallas PERF | Outlook sender resolution | " & _
