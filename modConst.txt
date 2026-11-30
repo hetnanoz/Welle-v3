@@ -48,6 +48,10 @@ Public Const NAME_MAIL_SHAREPOINT_URL As String = "MAIL_SHAREPOINT_URL"
 
 Public Const INPUT_COLUMN_COUNT As Long = 16
 Public Const OUTPUT_COLUMN_COUNT As Long = 23
+' Daily Combined only: insert Wave before USER ID without changing historical layout.
+Public Const DAILY_COMBINED_COLUMN_COUNT As Long = 24
+Public Const DAILY_COMBINED_WAVE_COLUMN As Long = 23
+Public Const DAILY_COMBINED_USER_ID_COLUMN As Long = 24
 Public Const OUTPUT_TIMESTAMP_COLUMN As Long = 22
 Public Const OUTPUT_USER_ID_COLUMN As Long = 23
 Public Const UNKNOWN_ACTION_COLUMN As Long = 24
@@ -61,8 +65,10 @@ Public Const TRANSACTIONS_TABLE_NAME As String = "tblTransactions"
 Public Const COMBINED_TABLE_HEADER_ROW As Long = 11
 Public Const SLICER_CACHE_TEAM_NAME As String = "scDallasTeam"
 Public Const SLICER_CACHE_FUND_NAME As String = "scDallasFund"
+Public Const SLICER_CACHE_WAVE_NAME As String = "scDallasWave"
 Public Const SLICER_TEAM_NAME As String = "slcDallasTeam"
 Public Const SLICER_FUND_NAME As String = "slcDallasFund"
+Public Const SLICER_WAVE_NAME As String = "slcDallasWave"
 Public Const IMPORTANT_MESSAGE_SHAPE_NAME As String = "shpDallasImportant"
 Public Const COMBINED_IMPORTANT_MESSAGE As String = _
     "IMPORTANT" & vbCrLf & _
