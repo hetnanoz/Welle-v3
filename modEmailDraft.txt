@@ -31,7 +31,8 @@ Public Sub CreateCashTransactionsEmailDraft( _
     ByRef arrCombined As Variant, _
     ByVal colTeams As Collection, _
     ByVal dtRunTimestamp As Date, _
-    ByRef blnLabelApplied As Boolean)
+    ByRef blnLabelApplied As Boolean, _
+    ByVal dtOutlookScanCutoff As Date)
     Const METHOD_NAME As String = "CreateCashTransactionsEmailDraft"
     Dim errDescription As String
     Dim errNumber As Long
@@ -60,7 +61,8 @@ Public Sub CreateCashTransactionsEmailDraft( _
 
     strBodyHtml = BuildEmailBodyHtml( _
         appConfig, arrCombined, dtRunTimestamp, strTeamList, _
-        strLocalFolder, strSharePointUrl, strSharePointFolder)
+        strLocalFolder, strSharePointUrl, strSharePointFolder, _
+        dtOutlookScanCutoff)
 
     Set objOutlook = CreateObject("Outlook.Application")
     Set objMail = objOutlook.CreateItem(0)
@@ -216,7 +218,8 @@ Private Function BuildEmailBodyHtml( _
     ByVal strTeamList As String, _
     ByVal strLocalFolder As String, _
     ByVal strSharePointUrl As String, _
-    ByVal strSharePointFolder As String) As String
+    ByVal strSharePointFolder As String, _
+    ByVal dtOutlookScanCutoff As Date) As String
     Const METHOD_NAME As String = "BuildEmailBodyHtml"
     Dim errDescription As String
     Dim errNumber As Long
@@ -276,7 +279,7 @@ Private Function BuildEmailBodyHtml( _
         strTemplate, rngTemplate, Format$(dtRunTimestamp, "dd/mm/yyyy"), _
         strTeamsToken, strLocalFolder, lngTransactionCount, _
         lngUnknownCount, strUnknownStatus, strOutputLocationsHtml, _
-        strHistoricalFolderHtml)
+        strHistoricalFolderHtml, dtOutlookScanCutoff)
 
 ExitPoint:
     Set rngTemplate = Nothing
@@ -379,7 +382,8 @@ Private Function RenderMailTemplateHtml( _
     ByVal lngUnknownCount As Long, _
     ByVal strUnknownStatus As String, _
     ByVal strOutputLocationsHtml As String, _
-    ByVal strHistoricalFolderHtml As String) As String
+    ByVal strHistoricalFolderHtml As String, _
+    ByVal dtOutlookScanCutoff As Date) As String
     Const METHOD_NAME As String = "RenderMailTemplateHtml"
     Const LEGACY_HEADER As String = "Files are available on SharePoint:"
     Const NEW_HEADER As String = "Files are available in the following location(s):"
@@ -443,6 +447,14 @@ Private Function RenderMailTemplateHtml( _
             Case StartsWithMailToken(strTemplate, lngPosition, "[SHAREPOINT_URL]", True)
                 lngConsumed = Len("[SHAREPOINT_URL]")
                 strFragment = strOutputLocationsHtml
+            Case StartsWithMailToken( _
+                strTemplate, lngPosition, "[WAVE_CUTOFF_DATETIME]", True)
+                lngConsumed = Len("[WAVE_CUTOFF_DATETIME]")
+                strValue = Format$(dtOutlookScanCutoff, "dd/mm/yyyy hh:nn")
+            Case StartsWithMailToken( _
+                strTemplate, lngPosition, "[WAVE_CUTOFF_TIME]", True)
+                lngConsumed = Len("[WAVE_CUTOFF_TIME]")
+                strValue = Format$(dtOutlookScanCutoff, "hh:nn")
             Case StartsWithMailToken(strTemplate, lngPosition, "[RUN_DATE]", False)
                 lngConsumed = Len("[RUN_DATE]")
                 strValue = strRunDate
