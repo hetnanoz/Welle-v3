@@ -13,7 +13,8 @@ Public Sub EnsureCombinedDashboard( _
     ByVal wkbTarget As Excel.Workbook, _
     ByVal wksTransactions As Excel.Worksheet, _
     ByVal lngLastRow As Long, _
-    Optional ByVal blnForceRebuild As Boolean = False)
+    Optional ByVal blnForceRebuild As Boolean = False, _
+    Optional ByVal blnEnableWaveSlicer As Boolean = False)
 
     Const METHOD_NAME As String = "EnsureCombinedDashboard"
     Dim blnRebuildSlicers As Boolean
@@ -22,8 +23,10 @@ Public Sub EnsureCombinedDashboard( _
     Dim lstTransactions As Excel.ListObject
     Dim scFund As Excel.SlicerCache
     Dim scTeam As Excel.SlicerCache
+    Dim scWave As Excel.SlicerCache
     Dim slFund As Excel.Slicer
     Dim slTeam As Excel.Slicer
+    Dim slWave As Excel.Slicer
     Dim strStage As String
 
     If Not DEV_MODE Then On Error GoTo ErrHandler
@@ -42,22 +45,28 @@ Public Sub EnsureCombinedDashboard( _
     Call DeleteLegacyDashboardSheet(wkbTarget)
 
     strStage = "create or resize transaction table"
-    Set lstTransactions = EnsureTransactionsTable(wksTransactions, lngLastRow)
+    Set lstTransactions = EnsureTransactionsTable( _
+        wksTransactions, lngLastRow, blnEnableWaveSlicer)
 
     strStage = "find existing slicers"
     Set slTeam = FindOwnedSlicer(wkbTarget, SLICER_TEAM_NAME)
     Set slFund = FindOwnedSlicer(wkbTarget, SLICER_FUND_NAME)
-    blnRebuildSlicers = blnForceRebuild Or slTeam Is Nothing Or slFund Is Nothing
+    If blnEnableWaveSlicer Then
+        Set slWave = FindOwnedSlicer(wkbTarget, SLICER_WAVE_NAME)
+    End If
+    blnRebuildSlicers = blnForceRebuild Or slTeam Is Nothing Or _
+        slFund Is Nothing Or (blnEnableWaveSlicer And slWave Is Nothing)
 
     If blnRebuildSlicers Then
         Set slTeam = Nothing
         Set slFund = Nothing
+        Set slWave = Nothing
 
         strStage = "delete existing slicers"
         Call DeleteOwnedSlicerCaches(wkbTarget)
 
         strStage = "reset slicer area"
-        Call ResetCombinedFilterArea(wksTransactions)
+        Call ResetCombinedFilterArea(wksTransactions, blnEnableWaveSlicer)
 
         strStage = "create Team slicer cache"
         Set scTeam = wkbTarget.SlicerCaches.Add2(lstTransactions, "Team")
@@ -72,6 +81,15 @@ Public Sub EnsureCombinedDashboard( _
         strStage = "create Fund slicer"
         Set slFund = scFund.Slicers.Add( _
             wksTransactions, , SLICER_FUND_NAME, "Fund", 8, 230, 330, 125)
+
+        If blnEnableWaveSlicer Then
+            strStage = "create Wave slicer cache"
+            Set scWave = wkbTarget.SlicerCaches.Add2(lstTransactions, "Wave")
+
+            strStage = "create Wave slicer"
+            Set slWave = scWave.Slicers.Add( _
+                wksTransactions, , SLICER_WAVE_NAME, "Wave", 8, 575, 225, 125)
+        End If
     End If
 
     ' Existing slicers already have their layout. Avoid resetting properties
@@ -82,16 +100,23 @@ Public Sub EnsureCombinedDashboard( _
 
         strStage = "apply Fund slicer layout"
         Call ApplyFundSlicerLayout(slFund)
+
+        If blnEnableWaveSlicer Then
+            strStage = "apply Wave slicer layout"
+            Call ApplyWaveSlicerLayout(slWave)
+        End If
     End If
 
     strStage = "create or update IMPORTANT message"
-    Call EnsureImportantMessage(wksTransactions)
+    Call EnsureImportantMessage(wksTransactions, blnEnableWaveSlicer)
 
 ExitPoint:
     Set slFund = Nothing
     Set slTeam = Nothing
+    Set slWave = Nothing
     Set scFund = Nothing
     Set scTeam = Nothing
+    Set scWave = Nothing
     Set lstTransactions = Nothing
 
     If errNumber <> 0 Then
@@ -278,6 +303,62 @@ ErrHandler:
     GoTo ExitPoint
 End Sub
 
+
+'-------------------------------------------------------------------------------
+' Author:        Pawel Ligezka
+' Creation date: 2026-11-30
+' Parameters:    Wave slicer (daily Combined only).
+' Returns:       ---
+' Description:   Uses three fixed narrow columns and leaves Fund layout unchanged.
+'-------------------------------------------------------------------------------
+Private Sub ApplyWaveSlicerLayout(ByVal slWave As Excel.Slicer)
+    Const METHOD_NAME As String = "ApplyWaveSlicerLayout"
+    Dim errDescription As String
+    Dim errNumber As Long
+    Dim strProperty As String
+
+    If Not DEV_MODE Then On Error GoTo ErrHandler
+
+    If slWave Is Nothing Then
+        Call VBA.Err.Raise(ERROR_OUTPUT, METHOD_NAME, "Wave slicer is unavailable.")
+    End If
+
+    With slWave
+        strProperty = "DisplayHeader"
+        .DisplayHeader = True
+        strProperty = "NumberOfColumns"
+        .NumberOfColumns = 3
+        strProperty = "ColumnWidth"
+        .ColumnWidth = 64
+        strProperty = "RowHeight"
+        .RowHeight = 22
+        strProperty = "Left"
+        .Left = 575
+        strProperty = "Top"
+        .Top = 8
+        strProperty = "Width"
+        .Width = 225
+        strProperty = "Height"
+        .Height = 125
+        strProperty = "DisableMoveResizeUI"
+        .DisableMoveResizeUI = True
+        strProperty = "Locked"
+        .Locked = True
+    End With
+
+ExitPoint:
+    If errNumber <> 0 Then
+        Call VBA.Err.Raise(errNumber, CLASS_NAME & "." & METHOD_NAME, errDescription)
+    End If
+    Exit Sub
+
+ErrHandler:
+    errNumber = VBA.Err.Number
+    errDescription = "Slicer property " & strProperty & ": " & VBA.Err.Description
+    Call ErrorManager.addError(CLASS_NAME, METHOD_NAME, errNumber, errDescription)
+    GoTo ExitPoint
+End Sub
+
 '-------------------------------------------------------------------------------
 ' Author:        Pawel Ligezka
 ' Creation date: 2026-10-28
@@ -285,16 +366,22 @@ End Sub
 ' Returns:       ---
 ' Description:   Creates or refreshes the fixed IMPORTANT message beside slicers.
 '-------------------------------------------------------------------------------
-Private Sub EnsureImportantMessage(ByVal wksTransactions As Excel.Worksheet)
+Private Sub EnsureImportantMessage( _
+    ByVal wksTransactions As Excel.Worksheet, _
+    ByVal blnEnableWaveSlicer As Boolean)
     Const METHOD_NAME As String = "EnsureImportantMessage"
     Const TEXT_ORIENTATION_HORIZONTAL As Long = 1
     Dim errDescription As String
     Dim errNumber As Long
+    Dim dblMessageLeft As Double
     Dim shpCandidate As Excel.Shape
     Dim shpImportant As Excel.Shape
     Dim strImportantMessage As String
 
     If Not DEV_MODE Then On Error GoTo ErrHandler
+
+    dblMessageLeft = 575
+    If blnEnableWaveSlicer Then dblMessageLeft = 815
 
     For Each shpCandidate In wksTransactions.Shapes
         If StrComp( _
@@ -308,14 +395,14 @@ Private Sub EnsureImportantMessage(ByVal wksTransactions As Excel.Worksheet)
 
     If shpImportant Is Nothing Then
         Set shpImportant = wksTransactions.Shapes.AddTextbox( _
-            TEXT_ORIENTATION_HORIZONTAL, 575, 8, 360, 125)
+            TEXT_ORIENTATION_HORIZONTAL, dblMessageLeft, 8, 360, 125)
         shpImportant.Name = IMPORTANT_MESSAGE_SHAPE_NAME
     End If
 
     strImportantMessage = GetOutputImportantMessage()
 
     With shpImportant
-        .Left = 575
+        .Left = dblMessageLeft
         .Top = 8
         .Width = 360
         .Height = 125
@@ -356,20 +443,25 @@ End Sub
 '-------------------------------------------------------------------------------
 Private Function EnsureTransactionsTable( _
     ByVal wksTransactions As Excel.Worksheet, _
-    ByVal lngLastRow As Long) As Excel.ListObject
+    ByVal lngLastRow As Long, _
+    ByVal blnEnableWaveSlicer As Boolean) As Excel.ListObject
 
     Const METHOD_NAME As String = "EnsureTransactionsTable"
     Dim errDescription As String
     Dim errNumber As Long
+    Dim lngLastColumn As Long
     Dim lstCandidate As Excel.ListObject
     Dim lstResult As Excel.ListObject
     Dim rngTable As Excel.Range
 
     If Not DEV_MODE Then On Error GoTo ErrHandler
 
+    lngLastColumn = OUTPUT_COLUMN_COUNT
+    If blnEnableWaveSlicer Then lngLastColumn = DAILY_COMBINED_COLUMN_COUNT
+
     Set rngTable = wksTransactions.Range( _
         wksTransactions.Cells(COMBINED_TABLE_HEADER_ROW, 1), _
-        wksTransactions.Cells(lngLastRow, OUTPUT_COLUMN_COUNT))
+        wksTransactions.Cells(lngLastRow, lngLastColumn))
 
     For Each lstCandidate In wksTransactions.ListObjects
         If StrComp( _
@@ -440,18 +532,23 @@ End Function
 ' Description:   Clears rows reserved for Combined slicers without touching data.
 '-------------------------------------------------------------------------------
 Private Sub ResetCombinedFilterArea( _
-    ByVal wksTransactions As Excel.Worksheet)
+    ByVal wksTransactions As Excel.Worksheet, _
+    ByVal blnEnableWaveSlicer As Boolean)
 
     Const METHOD_NAME As String = "ResetCombinedFilterArea"
     Dim errDescription As String
     Dim errNumber As Long
+    Dim lngLastColumn As Long
     Dim rngFilterArea As Excel.Range
 
     If Not DEV_MODE Then On Error GoTo ErrHandler
 
+    lngLastColumn = OUTPUT_COLUMN_COUNT
+    If blnEnableWaveSlicer Then lngLastColumn = DAILY_COMBINED_COLUMN_COUNT
+
     Set rngFilterArea = wksTransactions.Range( _
         wksTransactions.Cells(1, 1), _
-        wksTransactions.Cells(COMBINED_TABLE_HEADER_ROW - 1, OUTPUT_COLUMN_COUNT))
+        wksTransactions.Cells(COMBINED_TABLE_HEADER_ROW - 1, lngLastColumn))
 
     rngFilterArea.Clear
     rngFilterArea.Font.Name = OUTPUT_HEADER_FONT_NAME
@@ -552,14 +649,17 @@ Private Sub DeleteOwnedSlicerCaches(ByVal wkbTarget As Excel.Workbook)
         If StrComp( _
             strCacheName, SLICER_CACHE_TEAM_NAME, vbTextCompare) = 0 Or _
             StrComp( _
-                strCacheName, SLICER_CACHE_FUND_NAME, vbTextCompare) = 0 Then
+                strCacheName, SLICER_CACHE_FUND_NAME, vbTextCompare) = 0 Or _
+            StrComp( _
+                strCacheName, SLICER_CACHE_WAVE_NAME, vbTextCompare) = 0 Then
 
             blnDeleteCache = True
         ElseIf scCandidate.List Then
             strSourceName = scCandidate.SourceName
 
             If StrComp(strSourceName, "Team", vbTextCompare) = 0 Or _
-                StrComp(strSourceName, "MF", vbTextCompare) = 0 Then
+                StrComp(strSourceName, "MF", vbTextCompare) = 0 Or _
+                StrComp(strSourceName, "Wave", vbTextCompare) = 0 Then
 
                 blnDeleteCache = True
             End If
