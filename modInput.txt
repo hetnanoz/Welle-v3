@@ -1,3 +1,7 @@
+
+
+
+
 Option Explicit
 
 Private Const CLASS_NAME As String = "modInput"
@@ -139,7 +143,7 @@ End Function
 ' Returns:       Wave label (e.g. 8, 4a) or WAVE ERROR.
 ' Description:   Reads digits and an optional letter directly after "Fonds Welle".
 '-------------------------------------------------------------------------------
-Private Function ExtractWaveFromMailSubject(ByVal strSubject As String) As String
+Public Function ExtractWaveFromMailSubject(ByVal strSubject As String) As String
     Const METHOD_NAME As String = "ExtractWaveFromMailSubject"
     Const WAVE_MARKER As String = "Fonds Welle"
     Dim blnBoundaryValid As Boolean
@@ -1269,3 +1273,7 @@ ErrHandler:
     Call ErrorManager.addError(CLASS_NAME, METHOD_NAME, errNumber, errDescription)
     GoTo ExitPoint
 End Function
+
+
+
+
