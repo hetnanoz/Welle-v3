@@ -515,7 +515,7 @@ Private Function TryGetCachedOutlookFolder( _
     Dim strActualRelative As String
     Dim lngSeparator As Long
 
-    If Not DEV_MODE Then On Error GoTo CacheMiss
+    If Not DEV_MODE Then On Error GoTo ErrHandler
 
     If Len(Trim$(strFolderEntryId)) > 0 And Len(Trim$(strStoreId)) > 0 Then
         Set objFolder = objNamespace.GetFolderFromID(strFolderEntryId, strStoreId)
@@ -562,9 +562,11 @@ ExitPoint:
     Set objFolder = Nothing
     Exit Function
 
-CacheMiss:
-    ' A failed optional ID lookup is not a business failure. Do not pollute
-    ' BAT ErrorManager state; the existing path lookup is the safe fallback.
+ErrHandler:
+    ' BAT exception: GetFolderFromID is a noncritical cache probe.
+    ' An invalid or stale ID must trigger path-based lookup, not a hard failure.
+    ' Do not add the expected cache miss to shared ErrorManager state.
+    ' ResolveOutlookFolderWithIds handles errors if the fallback itself fails.
     errNumber = VBA.Err.Number
     errDescription = VBA.Err.Description
     Debug.Print "Dallas PERF | Outlook ID cache unavailable (" & _
