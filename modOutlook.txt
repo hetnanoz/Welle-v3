@@ -1,3 +1,6 @@
+
+
+
 Option Explicit
 
 Private Const CLASS_NAME As String = "modOutlook"
@@ -191,7 +194,7 @@ Public Function DownloadCashTransactionAttachments( _
                             dictProcessedMailSubjects(CStr(objMail.EntryID)) = _
                                 Array( _
                                     strCurrentMailSubject, strSourceStoreId, _
-                                    strSourceFolderEntryId)
+                                    strSourceFolderEntryId, CDate(objMail.ReceivedTime))
                             lngMatchedAttachmentMails = lngMatchedAttachmentMails + 1
                         End If
                     End If
@@ -1285,3 +1288,7 @@ ErrHandler:
     Call ErrorManager.addError(CLASS_NAME, METHOD_NAME, errNumber, errDescription)
     GoTo ExitPoint
 End Function
+
+
+
+
