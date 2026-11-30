@@ -15,7 +15,8 @@ Private Const AD_LOCK_READ_ONLY As Long = 1
 Public Function MergeInputFiles( _
     ByVal colAttachmentPaths As Collection, _
     ByVal strWorksheetName As String, _
-    ByVal dictAttachmentSubjects As Object) As Variant
+    ByVal dictAttachmentSubjects As Object, _
+    ByRef dictWaveByKey As Object) As Variant
     Const METHOD_NAME As String = "MergeInputFiles"
     Dim arrCombined As Variant
     Dim arrFileData As Variant
@@ -31,6 +32,8 @@ Public Function MergeInputFiles( _
     Dim lngRecordCount As Long
     Dim lngRequiredCapacity As Long
     Dim lngRow As Long
+    Dim strKey As String
+    Dim strWave As String
     Dim strFilePath As String
     Dim strMailSubject As String
 
@@ -51,6 +54,8 @@ Public Function MergeInputFiles( _
 
     lngCapacity = INITIAL_INPUT_CAPACITY
     ReDim arrWorking(1 To OUTPUT_COLUMN_COUNT, 1 To lngCapacity)
+    Set dictWaveByKey = CreateObject("Scripting.Dictionary")
+    dictWaveByKey.CompareMode = vbBinaryCompare
 
     For lngFile = 1 To lngAttachmentCount
         strFilePath = CStr(colAttachmentPaths(lngFile))
@@ -61,6 +66,8 @@ Public Function MergeInputFiles( _
                 strMailSubject = CStr(dictAttachmentSubjects(strFilePath))
             End If
         End If
+
+        strWave = ExtractWaveFromMailSubject(strMailSubject)
 
         Application.StatusBar = _
             "Dallas Cash Transactions: merging input file " & _
@@ -75,6 +82,8 @@ Public Function MergeInputFiles( _
 
             For lngRow = 1 To lngFileRows
                 lngRecordCount = lngRecordCount + 1
+                ' Unused staging row 1 stores provenance, never copied to history.
+                arrWorking(1, lngRecordCount) = strWave
 
                 For lngColumn = 1 To INPUT_COLUMN_COUNT
                     arrWorking(lngColumn + 5, lngRecordCount) = arrFileData(lngRow, lngColumn)
@@ -92,6 +101,16 @@ Public Function MergeInputFiles( _
         For lngColumn = 6 To OUTPUT_COLUMN_COUNT
             arrCombined(lngRecord + 1, lngColumn) = arrWorking(lngColumn, lngRecord)
         Next lngColumn
+
+        strKey = BuildTransactionKey(arrCombined, lngRecord + 1)
+        If Not dictWaveByKey.Exists(strKey) Then
+            dictWaveByKey.Add strKey, CStr(arrWorking(1, lngRecord))
+        ElseIf StrComp( _
+            CStr(dictWaveByKey(strKey)), CStr(arrWorking(1, lngRecord)), _
+            vbTextCompare) <> 0 Then
+            ' Deduplication keeps the first matching row: keep its Wave too.
+            Debug.Print "Dallas PERF | duplicate key across Waves; first Wave retained"
+        End If
     Next lngRecord
 
 ExitPoint:
@@ -106,6 +125,76 @@ ErrHandler:
         CLASS_NAME, METHOD_NAME, errNumber, errDescription, _
         "attachmentCount;currentFile;worksheetOptions", _
         lngAttachmentCount, strFilePath, strWorksheetName)
+    GoTo ExitPoint
+End Function
+
+
+'-------------------------------------------------------------------------------
+' Author:        Pawel Ligezka
+' Creation date: 2026-11-30
+' Parameters:    Mail subject text
+' Returns:       Wave label (e.g. 8, 4a) or UNKNOWN WAVE.
+' Description:   Reads digits and an optional letter directly after "Fonds Welle".
+'-------------------------------------------------------------------------------
+Private Function ExtractWaveFromMailSubject(ByVal strSubject As String) As String
+    Const METHOD_NAME As String = "ExtractWaveFromMailSubject"
+    Const WAVE_MARKER As String = "Fonds Welle"
+    Dim errDescription As String
+    Dim errNumber As Long
+    Dim lngPosition As Long
+    Dim lngStart As Long
+    Dim strChar As String
+    Dim strResult As String
+
+    If Not DEV_MODE Then On Error GoTo ErrHandler
+
+    strResult = "UNKNOWN WAVE"
+    lngPosition = InStr(1, strSubject, WAVE_MARKER, vbTextCompare)
+    If lngPosition > 0 Then
+        lngPosition = lngPosition + Len(WAVE_MARKER)
+        Do While lngPosition <= Len(strSubject)
+            strChar = Mid$(strSubject, lngPosition, 1)
+            If strChar <> " " And strChar <> vbTab Then Exit Do
+            lngPosition = lngPosition + 1
+        Loop
+
+        lngStart = lngPosition
+        Do While lngPosition <= Len(strSubject)
+            strChar = Mid$(strSubject, lngPosition, 1)
+            If strChar < "0" Or strChar > "9" Then Exit Do
+            lngPosition = lngPosition + 1
+        Loop
+
+        ' Reject four-digit years and unseparated suffixes: they are not Waves.
+        If lngPosition > lngStart And lngPosition - lngStart <= 3 Then
+            strResult = Mid$(strSubject, lngStart, lngPosition - lngStart)
+            If lngPosition <= Len(strSubject) Then
+                strChar = LCase$(Mid$(strSubject, lngPosition, 1))
+                If strChar >= "a" And strChar <= "z" Then
+                    strResult = strResult & strChar
+                    lngPosition = lngPosition + 1
+                End If
+            End If
+            If lngPosition <= Len(strSubject) Then
+                strChar = Mid$(strSubject, lngPosition, 1)
+                If strChar <> " " And strChar <> vbTab Then
+                    strResult = "UNKNOWN WAVE"
+                End If
+            End If
+        End If
+    End If
+
+ExitPoint:
+    If errNumber = 0 Then ExtractWaveFromMailSubject = strResult
+    If errNumber <> 0 Then
+        Call VBA.Err.Raise(errNumber, CLASS_NAME & "." & METHOD_NAME, errDescription)
+    End If
+    Exit Function
+
+ErrHandler:
+    errNumber = VBA.Err.Number
+    errDescription = VBA.Err.Description
+    Call ErrorManager.addError(CLASS_NAME, METHOD_NAME, errNumber, errDescription)
     GoTo ExitPoint
 End Function
 
