@@ -120,6 +120,7 @@ Private Function TryConfigureCombinedSlicers( _
 
     If Not DEV_MODE Then On Error GoTo ErrHandler
 
+    ' Slicer failure must not suppress valid transaction data or table filters.
     strStage = "find existing slicers"
     Set slTeam = FindOwnedSlicer(wkbTarget, SLICER_TEAM_NAME)
     Set slFund = FindOwnedSlicer(wkbTarget, SLICER_FUND_NAME)
@@ -196,7 +197,8 @@ ErrHandler:
     strWarning = "Slicer stage: " & strStage & ". Error " & _
         CStr(errNumber) & ": " & errDescription
     ' Optional slicer appearance is not a data-integrity failure.
-    ' Retain the standard BAT log and report a visible workbook warning.
+    ' BAT exception: this optional UI failure is logged, not re-raised.
+    ' EnsureCombinedDashboard retains header filters and displays the warning.
     Call ErrorManager.addError( _
         CLASS_NAME, METHOD_NAME, errNumber, strWarning, _
         "stage", strStage)
@@ -651,8 +653,10 @@ Private Sub DeleteLegacyDashboardSheet( _
     Const METHOD_NAME As String = "DeleteLegacyDashboardSheet"
     Dim blnPreviousDisplayAlerts As Boolean
     Dim blnDisplayAlertsCaptured As Boolean
+    Dim cleanupErrNumber As Long
     Dim errDescription As String
     Dim errNumber As Long
+    Dim strCleanupDescription As String
     Dim wksCandidate As Excel.Worksheet
 
     If Not DEV_MODE Then On Error GoTo ErrHandler
@@ -665,14 +669,20 @@ Private Sub DeleteLegacyDashboardSheet( _
             blnDisplayAlertsCaptured = True
             Application.DisplayAlerts = False
             wksCandidate.Delete
-            Application.DisplayAlerts = blnPreviousDisplayAlerts
             Exit For
         End If
     Next wksCandidate
 
 ExitPoint:
     If blnDisplayAlertsCaptured Then
-        Application.DisplayAlerts = blnPreviousDisplayAlerts
+        cleanupErrNumber = RestoreDashboardDisplayAlertsSafely( _
+            blnPreviousDisplayAlerts, strCleanupDescription)
+
+        ' The original deletion error takes precedence over cleanup failures.
+        If errNumber = 0 And cleanupErrNumber <> 0 Then
+            errNumber = cleanupErrNumber
+            errDescription = "Could not restore Excel DisplayAlerts: " & strCleanupDescription
+        End If
     End If
     Set wksCandidate = Nothing
 
@@ -689,6 +699,38 @@ ErrHandler:
         CLASS_NAME, METHOD_NAME, errNumber, errDescription)
     GoTo ExitPoint
 End Sub
+
+'-------------------------------------------------------------------------------
+' Author:        Pawel Ligezka
+' Creation date: 2026-11-30
+' Parameters:    Previous DisplayAlerts state; description is an output parameter.
+' Returns:       Long (0 when the Excel state was restored)
+' Description:   Isolated BAT cleanup so a deletion failure keeps its original error.
+'-------------------------------------------------------------------------------
+Private Function RestoreDashboardDisplayAlertsSafely( _
+    ByVal blnPreviousDisplayAlerts As Boolean, _
+    ByRef strCleanupDescription As String) As Long
+
+    Const METHOD_NAME As String = "RestoreDashboardDisplayAlertsSafely"
+    Dim errDescription As String
+    Dim errNumber As Long
+
+    If Not DEV_MODE Then On Error GoTo ErrHandler
+
+    Application.DisplayAlerts = blnPreviousDisplayAlerts
+
+ExitPoint:
+    RestoreDashboardDisplayAlertsSafely = errNumber
+    Exit Function
+
+ErrHandler:
+    errNumber = VBA.Err.Number
+    errDescription = VBA.Err.Description
+    strCleanupDescription = errDescription
+    Call ErrorManager.addError( _
+        CLASS_NAME, METHOD_NAME, errNumber, errDescription)
+    GoTo ExitPoint
+End Function
 
 '-------------------------------------------------------------------------------
 ' Author:        Pawel Ligezka
