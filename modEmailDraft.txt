@@ -1,8 +1,3 @@
-
-
-
-
-
 Option Explicit
 
 Private Const CLASS_NAME As String = "modEmailDraft"
@@ -38,7 +33,8 @@ Public Sub CreateCashTransactionsEmailDraft( _
     ByVal dtRunTimestamp As Date, _
     ByRef blnLabelApplied As Boolean, _
     ByVal dtOutlookScanCutoff As Date, _
-    ByVal dictProcessedMailSubjects As Object)
+    ByVal dictProcessedMailSubjects As Object, _
+    ByVal blnIsUpdateRun As Boolean)
     Const METHOD_NAME As String = "CreateCashTransactionsEmailDraft"
     Dim errDescription As String
     Dim errNumber As Long
@@ -58,6 +54,10 @@ Public Sub CreateCashTransactionsEmailDraft( _
     strSubject = BuildEmailSubject( _
         appConfig.MailSubject, dtRunTimestamp, strTeamList, _
         appConfig.CreateTeamFiles)
+    If blnIsUpdateRun Then
+        strSubject = AddUpdateSubjectPrefix( _
+            strSubject, appConfig.MailUpdateSubjectPrefix)
+    End If
     strLocalFolder = GetEmailLocalFolder(appConfig, dtRunTimestamp)
     strSharePointUrl = GetEmailSharePointUrl(appConfig)
 
@@ -68,7 +68,7 @@ Public Sub CreateCashTransactionsEmailDraft( _
     strBodyHtml = BuildEmailBodyHtml( _
         appConfig, arrCombined, dtRunTimestamp, strTeamList, _
         strLocalFolder, strSharePointUrl, strSharePointFolder, _
-        dtOutlookScanCutoff, dictProcessedMailSubjects)
+        dtOutlookScanCutoff, dictProcessedMailSubjects, blnIsUpdateRun)
 
     Set objOutlook = CreateObject("Outlook.Application")
     Set objMail = objOutlook.CreateItem(0)
@@ -212,6 +212,48 @@ End Function
 
 '-------------------------------------------------------------------------------
 ' Author:        Pawel Ligezka
+' Creation date: 2026-11-30
+' Parameters:    Current subject; optional Mapping prefix.
+' Returns:       String
+' Description:   Adds an UPDATE prefix once without changing the normal subject.
+'-------------------------------------------------------------------------------
+Private Function AddUpdateSubjectPrefix( _
+    ByVal strSubject As String, _
+    ByVal strConfiguredPrefix As String) As String
+    Const METHOD_NAME As String = "AddUpdateSubjectPrefix"
+    Dim errDescription As String
+    Dim errNumber As Long
+    Dim strPrefix As String
+    Dim strResult As String
+
+    If Not DEV_MODE Then On Error GoTo ErrHandler
+
+    strPrefix = Trim$(strConfiguredPrefix)
+    If Len(strPrefix) = 0 Then strPrefix = "UPDATE -"
+    strPrefix = strPrefix & " "
+
+    strResult = strSubject
+    If StrComp(Left$(strSubject, Len(strPrefix)), strPrefix, vbTextCompare) <> 0 Then
+        strResult = strPrefix & strSubject
+    End If
+
+ExitPoint:
+    If errNumber = 0 Then AddUpdateSubjectPrefix = strResult
+    If errNumber <> 0 Then
+        Call VBA.Err.Raise(errNumber, CLASS_NAME & "." & METHOD_NAME, errDescription)
+    End If
+    Exit Function
+
+ErrHandler:
+    errNumber = VBA.Err.Number
+    errDescription = VBA.Err.Description
+    Call ErrorManager.addError( _
+        CLASS_NAME, METHOD_NAME, errNumber, errDescription)
+    GoTo ExitPoint
+End Function
+
+'-------------------------------------------------------------------------------
+' Author:        Pawel Ligezka
 ' Creation date: 2026-08-27
 ' Parameters:    Configuration, combined data, run timestamp, Teams, output locations.
 ' Returns:       String
@@ -226,13 +268,17 @@ Private Function BuildEmailBodyHtml( _
     ByVal strSharePointUrl As String, _
     ByVal strSharePointFolder As String, _
     ByVal dtOutlookScanCutoff As Date, _
-    ByVal dictProcessedMailSubjects As Object) As String
+    ByVal dictProcessedMailSubjects As Object, _
+    ByVal blnIsUpdateRun As Boolean) As String
     Const METHOD_NAME As String = "BuildEmailBodyHtml"
     Dim errDescription As String
     Dim errNumber As Long
     Dim lngTransactionCount As Long
     Dim lngUnknownCount As Long
     Dim rngTemplate As Excel.Range
+    Dim rngUpdateIntro As Excel.Range
+    Dim strUpdateIntro As String
+    Dim strUpdateIntroHtml As String
     Dim strOutputLocationsHtml As String
     Dim strHistoricalFolderHtml As String
     Dim strResult As String
@@ -269,10 +315,25 @@ Private Function BuildEmailBodyHtml( _
     ' Match the chosen Mapping cell to the text already validated by modConfig.
     ' Built-in fallback bodies remain plain when no Mapping text was provided.
     Set rngTemplate = GetMappingMailTemplateCell(strSelectedName, strTemplate)
+
+    If blnIsUpdateRun Then
+        strUpdateIntro = appConfig.MailUpdateIntro
+        If Len(Trim$(strUpdateIntro)) = 0 Then
+            strUpdateIntro = _
+                "UPDATE - Additional Cash Transactions Received" & vbCrLf & _
+                "Additional Dallas Cash Transactions emails were received " & _
+                "after the initial daily report." & vbCrLf & _
+                "This report contains the additional batch only. " & _
+                "Please review it alongside the previously distributed report."
+        End If
+        Set rngUpdateIntro = GetMappingMailTemplateCell( _
+            NAME_MAIL_UPDATE_INTRO, strUpdateIntro)
+    End If
     strOutputLocationsHtml = BuildOutputLocationsHtml( _
         appConfig, strLocalFolder, strSharePointUrl, strSharePointFolder)
 
-    If InStr(1, strTemplate, "[MASTER_HISTORICAL_FOLDER]", vbTextCompare) > 0 Then
+    If InStr(1, strTemplate & strUpdateIntro, _
+        "[MASTER_HISTORICAL_FOLDER]", vbTextCompare) > 0 Then
         If Not appConfig.SaveLocal Then
             Call VBA.Err.Raise( _
                 ERROR_EMAIL, METHOD_NAME, _
@@ -283,7 +344,8 @@ Private Function BuildEmailBodyHtml( _
             appConfig.OutputLocalBase)
     End If
 
-    If InStr(1, strTemplate, "[WAVE_EMAILS_TABLE]", vbTextCompare) > 0 Then
+    If InStr(1, strTemplate & strUpdateIntro, _
+        "[WAVE_EMAILS_TABLE]", vbTextCompare) > 0 Then
         strWaveEmailsTableHtml = BuildProcessedWaveEmailsTableHtml( _
             dictProcessedMailSubjects)
     End If
@@ -294,8 +356,19 @@ Private Function BuildEmailBodyHtml( _
         lngUnknownCount, strUnknownStatus, strOutputLocationsHtml, _
         strHistoricalFolderHtml, dtOutlookScanCutoff, strWaveEmailsTableHtml)
 
+    If blnIsUpdateRun Then
+        strUpdateIntroHtml = RenderMailTemplateHtml( _
+            strUpdateIntro, rngUpdateIntro, Format$(dtRunTimestamp, "dd/mm/yyyy"), _
+            strTeamsToken, strLocalFolder, lngTransactionCount, _
+            lngUnknownCount, strUnknownStatus, strOutputLocationsHtml, _
+            strHistoricalFolderHtml, dtOutlookScanCutoff, _
+            strWaveEmailsTableHtml, False)
+        strResult = strUpdateIntroHtml & "<br><br>" & strResult
+    End If
+
 ExitPoint:
     Set rngTemplate = Nothing
+    Set rngUpdateIntro = Nothing
     If errNumber = 0 Then BuildEmailBodyHtml = strResult
     If errNumber <> 0 Then
         Call VBA.Err.Raise(errNumber, CLASS_NAME & "." & METHOD_NAME, errDescription)
@@ -507,7 +580,8 @@ Private Function RenderMailTemplateHtml( _
     ByVal strOutputLocationsHtml As String, _
     ByVal strHistoricalFolderHtml As String, _
     ByVal dtOutlookScanCutoff As Date, _
-    ByVal strWaveEmailsTableHtml As String) As String
+    ByVal strWaveEmailsTableHtml As String, _
+    Optional ByVal blnAppendOutputLocations As Boolean = True) As String
     Const METHOD_NAME As String = "RenderMailTemplateHtml"
     Const LEGACY_HEADER As String = "Files are available on SharePoint:"
     Const NEW_HEADER As String = "Files are available in the following location(s):"
@@ -651,7 +725,7 @@ Private Function RenderMailTemplateHtml( _
 
     If Len(strCurrentCss) > 0 Then strResult = strResult & "</span>"
 
-    If Not blnHasOutputToken Then
+    If Not blnHasOutputToken And blnAppendOutputLocations Then
         strResult = strResult & "<br><br>" & NEW_HEADER & "<br>" & strOutputLocationsHtml
     End If
 
@@ -1360,7 +1434,3 @@ ErrHandler:
     blnResult = False
     GoTo ExitPoint
 End Function
-
-
-
-
