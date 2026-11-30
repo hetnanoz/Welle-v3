@@ -1,3 +1,8 @@
+
+
+
+
+
 Option Explicit
 
 Private Const CLASS_NAME As String = "modEmailDraft"
@@ -32,7 +37,8 @@ Public Sub CreateCashTransactionsEmailDraft( _
     ByVal colTeams As Collection, _
     ByVal dtRunTimestamp As Date, _
     ByRef blnLabelApplied As Boolean, _
-    ByVal dtOutlookScanCutoff As Date)
+    ByVal dtOutlookScanCutoff As Date, _
+    ByVal dictProcessedMailSubjects As Object)
     Const METHOD_NAME As String = "CreateCashTransactionsEmailDraft"
     Dim errDescription As String
     Dim errNumber As Long
@@ -62,7 +68,7 @@ Public Sub CreateCashTransactionsEmailDraft( _
     strBodyHtml = BuildEmailBodyHtml( _
         appConfig, arrCombined, dtRunTimestamp, strTeamList, _
         strLocalFolder, strSharePointUrl, strSharePointFolder, _
-        dtOutlookScanCutoff)
+        dtOutlookScanCutoff, dictProcessedMailSubjects)
 
     Set objOutlook = CreateObject("Outlook.Application")
     Set objMail = objOutlook.CreateItem(0)
@@ -219,7 +225,8 @@ Private Function BuildEmailBodyHtml( _
     ByVal strLocalFolder As String, _
     ByVal strSharePointUrl As String, _
     ByVal strSharePointFolder As String, _
-    ByVal dtOutlookScanCutoff As Date) As String
+    ByVal dtOutlookScanCutoff As Date, _
+    ByVal dictProcessedMailSubjects As Object) As String
     Const METHOD_NAME As String = "BuildEmailBodyHtml"
     Dim errDescription As String
     Dim errNumber As Long
@@ -233,6 +240,7 @@ Private Function BuildEmailBodyHtml( _
     Dim strTeamsToken As String
     Dim strTemplate As String
     Dim strUnknownStatus As String
+    Dim strWaveEmailsTableHtml As String
 
     If Not DEV_MODE Then On Error GoTo ErrHandler
 
@@ -275,11 +283,16 @@ Private Function BuildEmailBodyHtml( _
             appConfig.OutputLocalBase)
     End If
 
+    If InStr(1, strTemplate, "[WAVE_EMAILS_TABLE]", vbTextCompare) > 0 Then
+        strWaveEmailsTableHtml = BuildProcessedWaveEmailsTableHtml( _
+            dictProcessedMailSubjects)
+    End If
+
     strResult = RenderMailTemplateHtml( _
         strTemplate, rngTemplate, Format$(dtRunTimestamp, "dd/mm/yyyy"), _
         strTeamsToken, strLocalFolder, lngTransactionCount, _
         lngUnknownCount, strUnknownStatus, strOutputLocationsHtml, _
-        strHistoricalFolderHtml, dtOutlookScanCutoff)
+        strHistoricalFolderHtml, dtOutlookScanCutoff, strWaveEmailsTableHtml)
 
 ExitPoint:
     Set rngTemplate = Nothing
@@ -367,6 +380,116 @@ End Function
 
 '-------------------------------------------------------------------------------
 ' Author:        Pawel Ligezka
+' Creation date: 2026-11-30
+' Parameters:    dictProcessedMailSubjects As Object
+' Returns:       String
+' Description:   Lists only mail items with saved input attachments, sorted by receipt time.
+'-------------------------------------------------------------------------------
+Private Function BuildProcessedWaveEmailsTableHtml( _
+    ByVal dictProcessedMailSubjects As Object) As String
+    Const METHOD_NAME As String = "BuildProcessedWaveEmailsTableHtml"
+    Dim arrMailInfo As Variant
+    Dim arrMailKeys As Variant
+    Dim arrReceivedDates() As Double
+    Dim dblSavedTime As Double
+    Dim errDescription As String
+    Dim errNumber As Long
+    Dim lngIndex As Long
+    Dim lngPrevious As Long
+    Dim strMailKey As String
+    Dim strReceivedAt As String
+    Dim strResult As String
+    Dim strSubject As String
+    Dim strWave As String
+
+    If Not DEV_MODE Then On Error GoTo ErrHandler
+
+    If dictProcessedMailSubjects Is Nothing Then
+        strResult = "<p>No source emails were recorded for this run.</p>"
+    ElseIf dictProcessedMailSubjects.Count = 0 Then
+        strResult = "<p>No source emails were recorded for this run.</p>"
+    Else
+        arrMailKeys = dictProcessedMailSubjects.Keys
+        ReDim arrReceivedDates(LBound(arrMailKeys) To UBound(arrMailKeys))
+
+        For lngIndex = LBound(arrMailKeys) To UBound(arrMailKeys)
+            arrMailInfo = dictProcessedMailSubjects(CStr(arrMailKeys(lngIndex)))
+            If UBound(arrMailInfo) >= 3 Then
+                If IsDate(arrMailInfo(3)) Then
+                    arrReceivedDates(lngIndex) = CDbl(CDate(arrMailInfo(3)))
+                End If
+            End If
+        Next lngIndex
+
+        ' Insertion sort is sufficient for the small number of daily emails.
+        For lngIndex = LBound(arrMailKeys) + 1 To UBound(arrMailKeys)
+            strMailKey = CStr(arrMailKeys(lngIndex))
+            dblSavedTime = arrReceivedDates(lngIndex)
+            lngPrevious = lngIndex - 1
+
+            Do While lngPrevious >= LBound(arrMailKeys)
+                If arrReceivedDates(lngPrevious) <= dblSavedTime Then Exit Do
+                arrMailKeys(lngPrevious + 1) = arrMailKeys(lngPrevious)
+                arrReceivedDates(lngPrevious + 1) = arrReceivedDates(lngPrevious)
+                lngPrevious = lngPrevious - 1
+            Loop
+
+            arrMailKeys(lngPrevious + 1) = strMailKey
+            arrReceivedDates(lngPrevious + 1) = dblSavedTime
+        Next lngIndex
+
+        strResult = "<table width='100%' cellspacing='0' cellpadding='5' " & _
+            "style='border-collapse:collapse;font-family:Arial;font-size:10pt;'>" & _
+            "<tr style='background-color:#eeeeee;'>" & _
+            "<th width='12%' align='left' style='border:1px solid #cccccc;'>Wave</th>" & _
+            "<th width='62%' align='left' style='border:1px solid #cccccc;'>" & _
+            "Source email subject</th>" & _
+            "<th width='26%' align='right' style='border:1px solid #cccccc;'>" & _
+            "Received (local time)</th></tr>"
+
+        For lngIndex = LBound(arrMailKeys) To UBound(arrMailKeys)
+            arrMailInfo = dictProcessedMailSubjects(CStr(arrMailKeys(lngIndex)))
+            strSubject = CStr(arrMailInfo(0))
+            strWave = ExtractWaveFromMailSubject(strSubject)
+            strReceivedAt = "TIME ERROR"
+            If arrReceivedDates(lngIndex) > 0 Then
+                strReceivedAt = Format$(CDate(arrReceivedDates(lngIndex)), _
+                    "dd/mm/yyyy hh:nn")
+            End If
+
+            strResult = strResult & _
+                "<tr><td valign='top' style='border:1px solid #cccccc;'>" & _
+                HtmlEncode(strWave) & "</td>" & _
+                "<td valign='top' style='border:1px solid #cccccc;'>" & _
+                HtmlEncode(strSubject) & "</td>" & _
+                "<td align='right' valign='top' " & _
+                "style='border:1px solid #cccccc;white-space:nowrap;'>" & _
+                HtmlEncode(strReceivedAt) & "</td></tr>"
+        Next lngIndex
+
+        strResult = strResult & "</table>"
+        Debug.Print "Dallas PERF | source emails listed in draft | " & _
+            CStr(dictProcessedMailSubjects.Count)
+    End If
+
+ExitPoint:
+    If errNumber = 0 Then BuildProcessedWaveEmailsTableHtml = strResult
+    If errNumber <> 0 Then
+        Call VBA.Err.Raise(errNumber, CLASS_NAME & "." & METHOD_NAME, errDescription)
+    End If
+    Exit Function
+
+ErrHandler:
+    errNumber = VBA.Err.Number
+    errDescription = VBA.Err.Description
+    Call ErrorManager.addError( _
+        CLASS_NAME, METHOD_NAME, errNumber, errDescription, _
+        "mailIndex", lngIndex)
+    GoTo ExitPoint
+End Function
+
+'-------------------------------------------------------------------------------
+' Author:        Pawel Ligezka
 ' Creation date: 2026-10-29
 ' Parameters:    Mapping body, source cell and dynamic replacement values.
 ' Returns:       String
@@ -383,12 +506,14 @@ Private Function RenderMailTemplateHtml( _
     ByVal strUnknownStatus As String, _
     ByVal strOutputLocationsHtml As String, _
     ByVal strHistoricalFolderHtml As String, _
-    ByVal dtOutlookScanCutoff As Date) As String
+    ByVal dtOutlookScanCutoff As Date, _
+    ByVal strWaveEmailsTableHtml As String) As String
     Const METHOD_NAME As String = "RenderMailTemplateHtml"
     Const LEGACY_HEADER As String = "Files are available on SharePoint:"
     Const NEW_HEADER As String = "Files are available in the following location(s):"
     Const LEGACY_SHAREPOINT_LINE As String = "SharePoint: [SHAREPOINT_URL]"
     Dim blnHasOutputToken As Boolean
+    Dim blnIsWaveTableToken As Boolean
     Dim blnUseRichText As Boolean
     Dim errDescription As String
     Dim errNumber As Long
@@ -420,6 +545,7 @@ Private Function RenderMailTemplateHtml( _
     Do While lngPosition <= Len(strTemplate)
         strValue = vbNullString
         strFragment = vbNullString
+        blnIsWaveTableToken = False
 
         ' A Mapping link is written as [[Link label|https://folder-url]].
         lngConsumed = 0
@@ -447,6 +573,11 @@ Private Function RenderMailTemplateHtml( _
             Case StartsWithMailToken(strTemplate, lngPosition, "[SHAREPOINT_URL]", True)
                 lngConsumed = Len("[SHAREPOINT_URL]")
                 strFragment = strOutputLocationsHtml
+            Case StartsWithMailToken( _
+                strTemplate, lngPosition, "[WAVE_EMAILS_TABLE]", True)
+                lngConsumed = Len("[WAVE_EMAILS_TABLE]")
+                strFragment = strWaveEmailsTableHtml
+                blnIsWaveTableToken = True
             Case StartsWithMailToken( _
                 strTemplate, lngPosition, "[WAVE_CUTOFF_DATETIME]", True)
                 lngConsumed = Len("[WAVE_CUTOFF_DATETIME]")
@@ -490,23 +621,31 @@ Private Function RenderMailTemplateHtml( _
             End Select
         End If
 
-        ' Dynamic text is encoded. Only validated links from our helpers use raw HTML.
-        If Len(strFragment) = 0 Then strFragment = EncodeMailTextAsHtml(strValue)
-
-        strNextCss = vbNullString
-        If blnUseRichText Then
-            strNextCss = GetMappingCharacterCss(rngTemplate, lngCellOffset + lngPosition)
-        End If
-
-        If StrComp(strNextCss, strCurrentCss, vbBinaryCompare) <> 0 Then
+        If blnIsWaveTableToken Then
+            ' A block table must not be nested inside a rich-text span.
             If Len(strCurrentCss) > 0 Then strResult = strResult & "</span>"
-            If Len(strNextCss) > 0 Then
-                strResult = strResult & "<span style='" & strNextCss & "'>"
-            End If
-            strCurrentCss = strNextCss
-        End If
+            strCurrentCss = vbNullString
+            strResult = strResult & strFragment
+        Else
+            ' Dynamic text is encoded. Only our validated helpers return raw HTML.
+            If Len(strFragment) = 0 Then strFragment = EncodeMailTextAsHtml(strValue)
 
-        strResult = strResult & strFragment
+            strNextCss = vbNullString
+            If blnUseRichText Then
+                strNextCss = GetMappingCharacterCss( _
+                    rngTemplate, lngCellOffset + lngPosition)
+            End If
+
+            If StrComp(strNextCss, strCurrentCss, vbBinaryCompare) <> 0 Then
+                If Len(strCurrentCss) > 0 Then strResult = strResult & "</span>"
+                If Len(strNextCss) > 0 Then
+                    strResult = strResult & "<span style='" & strNextCss & "'>"
+                End If
+                strCurrentCss = strNextCss
+            End If
+
+            strResult = strResult & strFragment
+        End If
         lngPosition = lngPosition + lngConsumed
     Loop
 
@@ -1221,3 +1360,7 @@ ErrHandler:
     blnResult = False
     GoTo ExitPoint
 End Function
+
+
+
+
