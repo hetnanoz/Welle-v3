@@ -1,5 +1,3 @@
-
-
 Option Explicit
 
 Private Const CLASS_NAME As String = "modEmailDraft"
@@ -684,16 +682,16 @@ Private Function BuildProcessedWaveEmailsTableHtml( _
             arrReceivedDates(lngPrevious + 1) = dblSavedTime
         Next lngIndex
 
-        ' Compact table: Wave ~50%, subject ~70%, received ~50% of prior widths.
-        ' Overall width shrinks to 62%; column shares are 10% / 69% / 21%.
-        strResult = "<table width='62%' cellspacing='0' cellpadding='5' " & _
-            "style='border-collapse:collapse;table-layout:fixed;" & _
+        ' Auto-size table and its columns based on email content.
+        strResult = "<table cellspacing='0' cellpadding='5' " & _
+            "style='border-collapse:collapse;table-layout:auto;" & _
             "font-family:Arial;font-size:10pt;color:#202020;'>" & _
             "<tr style='background-color:#e9eef4;color:#202020;'>" & _
-            "<th width='10%' align='left' style='border:1px solid #cccccc;'>Wave</th>" & _
-            "<th width='69%' align='left' style='border:1px solid #cccccc;'>" & _
+            "<th align='left' style='border:1px solid #cccccc;white-space:nowrap;'>" & _
+            "Wave</th>" & _
+            "<th align='left' style='border:1px solid #cccccc;'>" & _
             "Source email subject</th>" & _
-            "<th width='21%' align='right' style='border:1px solid #cccccc;'>" & _
+            "<th align='right' style='border:1px solid #cccccc;white-space:nowrap;'>" & _
             "Received (local time)</th></tr>"
 
         For lngIndex = LBound(arrMailKeys) To UBound(arrMailKeys)
@@ -708,12 +706,12 @@ Private Function BuildProcessedWaveEmailsTableHtml( _
 
             strResult = strResult & _
                 "<tr style='background-color:#ffffff;color:#202020;'>" & _
-                "<td valign='top' style='border:1px solid #cccccc;'>" & _
+                "<td valign='top' style='border:1px solid #cccccc;white-space:nowrap;'>" & _
                 HtmlEncode(strWave) & "</td>" & _
                 "<td valign='top' style='border:1px solid #cccccc;'>" & _
                 HtmlEncode(strSubject) & "</td>" & _
                 "<td align='right' valign='top' " & _
-                "style='border:1px solid #cccccc;white-space:normal;'>" & _
+                "style='border:1px solid #cccccc;white-space:nowrap;'>" & _
                 HtmlEncode(strReceivedAt) & "</td></tr>"
         Next lngIndex
 
@@ -1633,6 +1631,7 @@ ErrHandler:
     blnResult = False
     GoTo ExitPoint
 End Function
+
 
 
 
